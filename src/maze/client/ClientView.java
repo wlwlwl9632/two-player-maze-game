@@ -1,7 +1,7 @@
+package maze.client;
 
 import java.awt.Cursor;
 import java.awt.Dimension;
-import java.awt.EventQueue;
 import java.awt.Image;
 import java.awt.KeyboardFocusManager;
 import java.awt.KeyEventDispatcher;
@@ -9,11 +9,6 @@ import java.awt.event.KeyEvent;
 import java.awt.event.WindowAdapter;
 import java.awt.event.WindowEvent;
 
-import java.io.DataInputStream;
-import java.io.DataOutputStream;
-import java.io.IOException;
-
-import java.net.Socket;
 import java.net.URL;
 
 import javax.swing.ImageIcon;
@@ -24,7 +19,10 @@ import javax.swing.JLayeredPane;
 import javax.swing.JOptionPane;
 import javax.swing.Timer;
 
+import maze.common.Protocol;
 
+
+// 클라이언트 화면 및 역할 선택 처리
 public class ClientView extends JFrame {
 
     private static final long serialVersionUID = 1L;
@@ -66,22 +64,16 @@ public class ClientView extends JFrame {
     private JButton runnerButton;
 
 
-    // 소켓 통신
-    private Socket socket;
-
-    private DataInputStream dis;
-    private DataOutputStream dos;
-
-    private volatile boolean connected = false;
-    private volatile boolean closing = false;
+    // 서버 통신
+    private NetworkClient network;
 
 
     // 플레이어 정보
     private int playerNumber = 0;
 
     // 두 플레이어의 역할
-    private String player1Role = "NONE";
-    private String player2Role = "NONE";
+    private String player1Role = Protocol.NONE;
+    private String player2Role = Protocol.NONE;
 
     // 역할 선택 요청 대기 여부
     private boolean selectionPending = false;
@@ -100,6 +92,8 @@ public class ClientView extends JFrame {
         setTitle("Guide And Runner");
         setDefaultCloseOperation(JFrame.DISPOSE_ON_CLOSE);
         setResizable(false);
+
+        network = new NetworkClient(this);
 
         // 화면을 겹쳐서 배치하는 패널 생성
         layeredPane = new JLayeredPane();
@@ -145,8 +139,7 @@ public class ClientView extends JFrame {
             @Override
             public void windowClosing(WindowEvent e) {
 
-                closing = true;
-                closeConnection();
+                network.close();
             }
 
             @Override
@@ -158,11 +151,16 @@ public class ClientView extends JFrame {
 
 
         // 서버 자동 접속
-        if (connectToServer(ip_addr, port_no)) {
+        if (network.connect(ip_addr, port_no)) {
 
             installKeyDispatcher();
 
         } else {
+
+            JOptionPane.showMessageDialog(
+                    this,
+                    "서버에 연결할 수 없습니다.\n서버가 실행 중인지 확인하세요."
+            );
 
             dispose();
         }
@@ -212,7 +210,7 @@ public class ClientView extends JFrame {
         observerButton.setBounds(122, 260, 253, 147);
 
         observerButton.addActionListener(e -> {
-            requestRole("OBSERVER");
+            requestRole(Protocol.OBSERVER);
         });
 
 
@@ -222,7 +220,7 @@ public class ClientView extends JFrame {
         runnerButton.setBounds(398, 260, 250, 147);
 
         runnerButton.addActionListener(e -> {
-            requestRole("RUNNER");
+            requestRole(Protocol.RUNNER);
         });
 
 
@@ -342,107 +340,26 @@ public class ClientView extends JFrame {
     }
 
 
-    // 서버 연결
-    private boolean connectToServer(
-            String ip_addr, String port_no) {
+    // 서버 연결이 끊어진 경우 (ListenNetwork에서 호출)
+    void onServerDisconnected() {
 
-        try {
+        JOptionPane.showMessageDialog(
+                this,
+                "서버 연결이 종료되었습니다."
+        );
 
-            // 서버와 소켓 연결
-            socket = new Socket(
-                    ip_addr,
-                    Integer.parseInt(port_no)
-            );
-
-            // 입력 스트림
-            dis = new DataInputStream(
-                    socket.getInputStream()
-            );
-
-            // 출력 스트림
-            dos = new DataOutputStream(
-                    socket.getOutputStream()
-            );
-
-            connected = true;
-
-            System.out.println("서버 연결 성공!");
-
-
-            // 서버 메시지 수신 스레드
-            ListenNetwork listener = new ListenNetwork();
-
-            listener.start();
-
-            return true;
-
-        } catch (NumberFormatException | IOException e) {
-
-            JOptionPane.showMessageDialog(
-                    this,
-                    "서버에 연결할 수 없습니다.\n서버가 실행 중인지 확인하세요."
-            );
-
-            e.printStackTrace();
-
-            return false;
-        }
+        network.close();
     }
 
 
-    // 서버 메시지 수신 스레드
-    class ListenNetwork extends Thread {
-
-        public void run() {
-
-            while (true) {
-
-                try {
-
-                    String msg = dis.readUTF();
-
-                    // 화면 변경은 Swing 이벤트 스레드에서 처리
-                    EventQueue.invokeLater(new Runnable() {
-
-                        public void run() {
-
-                            handleServerMessage(msg);
-                        }
-                    });
-
-                } catch (IOException e) {
-
-                    if (!closing) {
-
-                        EventQueue.invokeLater(new Runnable() {
-
-                            public void run() {
-
-                                JOptionPane.showMessageDialog(
-                                        ClientView.this,
-                                        "서버 연결이 종료되었습니다."
-                                );
-
-                                closeConnection();
-                            }
-                        });
-                    }
-
-                    break;
-                }
-            }
-        }
-    }
-
-
-    // 서버에서 받은 메시지 처리
-    private void handleServerMessage(String msg) {
+    // 서버에서 받은 메시지 처리 (ListenNetwork에서 호출)
+    void handleServerMessage(String msg) {
 
         // 플레이어 번호 수신
-        if (msg.startsWith("PLAYER:")) {
+        if (msg.startsWith(Protocol.PLAYER)) {
 
             playerNumber = Integer.parseInt(
-                    msg.substring(7)
+                    msg.substring(Protocol.PLAYER.length())
             );
 
             System.out.println(
@@ -452,7 +369,7 @@ public class ClientView extends JFrame {
 
 
         // 두 플레이어의 역할 상태 수신
-        else if (msg.startsWith("ROLE_STATE:")) {
+        else if (msg.startsWith(Protocol.ROLE_STATE)) {
 
             String[] data = msg.split(":");
 
@@ -463,7 +380,7 @@ public class ClientView extends JFrame {
                 player2Role = data[2];
 
                 // 내가 역할을 선택했다면 요청 대기 해제
-                if (!getMyRole().equals("NONE")) {
+                if (!getMyRole().equals(Protocol.NONE)) {
 
                     selectionPending = false;
                 }
@@ -483,7 +400,7 @@ public class ClientView extends JFrame {
 
 
         // 역할 선택 거부
-        else if (msg.startsWith("ROLE_REJECTED:")) {
+        else if (msg.startsWith(Protocol.ROLE_REJECTED)) {
 
             selectionPending = false;
 
@@ -497,14 +414,14 @@ public class ClientView extends JFrame {
 
 
         // 게임 시작
-        else if (msg.equals("GAME_START")) {
+        else if (msg.equals(Protocol.GAME_START)) {
 
             startGame();
         }
 
 
         // 상대방 연결 종료
-        else if (msg.equals("OPPONENT_DISCONNECTED")) {
+        else if (msg.equals(Protocol.OPPONENT_DISCONNECTED)) {
 
             observerButton.setEnabled(false);
             runnerButton.setEnabled(false);
@@ -537,7 +454,7 @@ public class ClientView extends JFrame {
             return player2Role;
         }
 
-        return "NONE";
+        return Protocol.NONE;
     }
 
 
@@ -554,7 +471,7 @@ public class ClientView extends JFrame {
             return player1Role;
         }
 
-        return "NONE";
+        return Protocol.NONE;
     }
 
 
@@ -576,22 +493,22 @@ public class ClientView extends JFrame {
         // --------------------------------
 
         // 두 플레이어 모두 역할 선택 완료
-        if (!player1Role.equals("NONE")
-                && !player2Role.equals("NONE")) {
+        if (!player1Role.equals(Protocol.NONE)
+                && !player2Role.equals(Protocol.NONE)) {
 
             setBackgroundImage(ALL_CHOSEN_IMAGE);
         }
 
         // 누군가 Runner를 선택한 경우
-        else if (player1Role.equals("RUNNER")
-                || player2Role.equals("RUNNER")) {
+        else if (player1Role.equals(Protocol.RUNNER)
+                || player2Role.equals(Protocol.RUNNER)) {
 
             setBackgroundImage(RUNNER_IMAGE);
         }
 
         // 누군가 Observer를 선택한 경우
-        else if (player1Role.equals("OBSERVER")
-                || player2Role.equals("OBSERVER")) {
+        else if (player1Role.equals(Protocol.OBSERVER)
+                || player2Role.equals(Protocol.OBSERVER)) {
 
             setBackgroundImage(OBSERVER_IMAGE);
         }
@@ -608,8 +525,8 @@ public class ClientView extends JFrame {
         // --------------------------------
 
         // 두 명 모두 선택했다면
-        if (!player1Role.equals("NONE")
-                && !player2Role.equals("NONE")) {
+        if (!player1Role.equals(Protocol.NONE)
+                && !player2Role.equals(Protocol.NONE)) {
 
             observerButton.setEnabled(false);
             runnerButton.setEnabled(false);
@@ -621,7 +538,7 @@ public class ClientView extends JFrame {
 
 
         // 내가 이미 역할을 선택한 경우
-        if (!myRole.equals("NONE")) {
+        if (!myRole.equals(Protocol.NONE)) {
 
             observerButton.setEnabled(false);
             runnerButton.setEnabled(false);
@@ -646,7 +563,7 @@ public class ClientView extends JFrame {
 
         // 상대방이 Runner를 선택한 경우
         // 나는 Observer만 선택 가능
-        if (opponentRole.equals("RUNNER")) {
+        if (opponentRole.equals(Protocol.RUNNER)) {
 
             observerButton.setEnabled(true);
             runnerButton.setEnabled(false);
@@ -655,7 +572,7 @@ public class ClientView extends JFrame {
 
         // 상대방이 Observer를 선택한 경우
         // 나는 Runner만 선택 가능
-        else if (opponentRole.equals("OBSERVER")) {
+        else if (opponentRole.equals(Protocol.OBSERVER)) {
 
             observerButton.setEnabled(false);
             runnerButton.setEnabled(true);
@@ -676,7 +593,7 @@ public class ClientView extends JFrame {
     // 역할 선택 요청
     private void requestRole(String role) {
 
-        if (!connected || gameStarted) {
+        if (!network.isConnected() || gameStarted) {
 
             return;
         }
@@ -694,7 +611,7 @@ public class ClientView extends JFrame {
         }
 
         // 내가 이미 역할을 선택했다면 추가 선택 불가
-        if (!getMyRole().equals("NONE")) {
+        if (!getMyRole().equals(Protocol.NONE)) {
 
             return;
         }
@@ -717,27 +634,7 @@ public class ClientView extends JFrame {
 
 
         // 서버에 역할 선택 요청
-        sendMessage("ROLE_SELECT:" + role);
-    }
-
-
-    // 서버로 메시지 전송
-    private synchronized void sendMessage(String msg) {
-
-        try {
-
-            if (dos != null && connected) {
-
-                dos.writeUTF(msg);
-                dos.flush();
-            }
-
-        } catch (IOException e) {
-
-            System.out.println("메시지 전송 오류");
-
-            closeConnection();
-        }
+        network.send(Protocol.ROLE_SELECT + role);
     }
 
 
@@ -750,8 +647,8 @@ public class ClientView extends JFrame {
         }
 
         // 두 역할이 실제로 모두 선택됐는지 확인
-        if (player1Role.equals("NONE")
-                || player2Role.equals("NONE")) {
+        if (player1Role.equals(Protocol.NONE)
+                || player2Role.equals(Protocol.NONE)) {
 
             return;
         }
@@ -792,26 +689,5 @@ public class ClientView extends JFrame {
         System.out.println("내 역할: " + getMyRole());
 
         // 추후 여기서 GameFrame 또는 GamePanel 실행
-    }
-
-
-    // 연결 종료 및 자원 정리
-    private void closeConnection() {
-
-        closing = true;
-        connected = false;
-
-        try {
-
-            // Socket을 닫으면 연결된 스트림도 함께 종료됨
-            if (socket != null && !socket.isClosed()) {
-
-                socket.close();
-            }
-
-        } catch (IOException e) {
-
-            e.printStackTrace();
-        }
     }
 }
