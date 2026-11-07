@@ -107,6 +107,14 @@ public class UserService extends Thread {
                     // 서버에서 역할 선택 검사
                     room.handleRoleSelection(this, role);
 
+                } else if (msg.startsWith(Protocol.CHAT)) {
+
+                    // "CHAT:" 뒤의 내용만 꺼내기
+                    String text = msg.substring(Protocol.CHAT.length());
+
+                    // 역할을 붙여 두 플레이어에게 전달하는 일은 GameRoom이 담당
+                    room.handleChat(this, text);
+
                 } else {
 
                     // 역할 선택 이외의 메시지는 상대방에게 전달
