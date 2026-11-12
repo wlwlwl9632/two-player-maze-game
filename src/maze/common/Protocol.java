@@ -25,6 +25,13 @@ public class Protocol {
     public static final String ROLE_SELECT = "ROLE_SELECT:";      // ROLE_SELECT:역할
 
 
+    // 채팅 (양방향)
+    // 클라이언트 → 서버 : CHAT:내용
+    // 서버 → 클라이언트 : CHAT:보낸사람역할:내용 (역할은 서버가 붙임)
+    public static final String CHAT = "CHAT:";
+    public static final int MAX_CHAT_LENGTH = 200;                // 채팅 최대 글자 수
+
+
     private Protocol() {
     }
 }

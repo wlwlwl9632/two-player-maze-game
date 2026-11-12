@@ -63,6 +63,12 @@ public class ClientView extends JFrame {
     private JButton observerButton;
     private JButton runnerButton;
 
+    // 채팅 화면 (게임 화면에서 표시)
+    private ChatPanel chatPanel;
+
+    // 채팅창 위치 (임시: 게임 화면 아래쪽)
+    private static final int CHAT_HEIGHT = 170;
+
 
     // 서버 통신
     private NetworkClient network;
@@ -122,6 +128,21 @@ public class ClientView extends JFrame {
 
         // 실제 클릭 가능한 투명 버튼 생성
         createRoleButtons();
+
+
+        // 채팅창 생성 (게임 화면 전까지 숨김)
+        chatPanel = new ChatPanel(network);
+
+        chatPanel.setBounds(
+                0, HEIGHT - CHAT_HEIGHT, WIDTH, CHAT_HEIGHT
+        );
+
+        chatPanel.setVisible(false);
+
+        layeredPane.add(
+                chatPanel,
+                Integer.valueOf(200)
+        );
 
 
         // 최초 로그인 화면
@@ -348,6 +369,9 @@ public class ClientView extends JFrame {
                 "서버 연결이 종료되었습니다."
         );
 
+        chatPanel.appendSystem("서버 연결이 종료되었습니다.");
+        chatPanel.setInputEnabled(false);
+
         network.close();
     }
 
@@ -420,11 +444,31 @@ public class ClientView extends JFrame {
         }
 
 
+        // 채팅 수신 (CHAT:보낸사람역할:내용)
+        else if (msg.startsWith(Protocol.CHAT)) {
+
+            // 내용에 ':' 가 있어도 잘리지 않도록 최대 3조각으로 분리
+            String[] data = msg.split(":", 3);
+
+            if (data.length == 3) {
+
+                String senderRole = data[1];
+                String text = data[2];
+
+                chatPanel.appendChat(getSenderLabel(senderRole), text);
+            }
+        }
+
+
         // 상대방 연결 종료
         else if (msg.equals(Protocol.OPPONENT_DISCONNECTED)) {
 
             observerButton.setEnabled(false);
             runnerButton.setEnabled(false);
+
+            // 상대가 없으므로 채팅 입력 막기
+            chatPanel.appendSystem("상대 플레이어와 연결이 끊어졌습니다.");
+            chatPanel.setInputEnabled(false);
 
             JOptionPane.showMessageDialog(
                     this,
@@ -455,6 +499,29 @@ public class ClientView extends JFrame {
         }
 
         return Protocol.NONE;
+    }
+
+
+    // 채팅에 표시할 보낸 사람 이름
+    // 서버가 붙여 준 역할이 내 역할과 같으면 내가 보낸 메시지
+    private String getSenderLabel(String senderRole) {
+
+        if (senderRole.equals(getMyRole())) {
+
+            return "(나)";
+        }
+
+        if (senderRole.equals(Protocol.RUNNER)) {
+
+            return "[러너]";
+        }
+
+        if (senderRole.equals(Protocol.OBSERVER)) {
+
+            return "[관찰자]";
+        }
+
+        return "[" + senderRole + "]";
     }
 
 
@@ -687,6 +754,12 @@ public class ClientView extends JFrame {
         System.out.println("게임 시작!");
         System.out.println("내 번호: Player" + playerNumber);
         System.out.println("내 역할: " + getMyRole());
+
+        // 채팅창 표시 (임시 위치: 화면 아래쪽)
+        chatPanel.setVisible(true);
+        chatPanel.appendSystem("게임이 시작되었습니다. 내 역할: "
+                + (getMyRole().equals(Protocol.RUNNER) ? "러너" : "관찰자"));
+        chatPanel.focusInput();
 
         // 추후 여기서 GameFrame 또는 GamePanel 실행
     }

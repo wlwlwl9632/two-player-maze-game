@@ -126,6 +126,55 @@ public class GameRoom {
     }
 
 
+    // 채팅 처리
+    // 클라이언트는 내용만 보내고, 보낸 사람의 역할은 서버가 확인해서 붙인다
+    // synchronized : 두 플레이어가 동시에 채팅해도 두 화면의 채팅 순서를 같게 유지
+    public synchronized void handleChat(UserService sender, String text) {
+
+        // 앞뒤 공백 제거, 빈 메시지는 무시
+        text = text.trim();
+
+        if (text.isEmpty()) {
+            return;
+        }
+
+        // 너무 긴 메시지는 최대 길이까지만 사용
+        if (text.length() > Protocol.MAX_CHAT_LENGTH) {
+            text = text.substring(0, Protocol.MAX_CHAT_LENGTH);
+        }
+
+        // 보낸 플레이어의 역할 확인
+        String senderRole;
+
+        if (sender == player1) {
+
+            senderRole = player1Role;
+
+        } else if (sender == player2) {
+
+            senderRole = player2Role;
+
+        } else {
+
+            return;
+        }
+
+        // 역할을 고르기 전에는 채팅 불가
+        if (senderRole.equals(Protocol.NONE)) {
+
+            server.AppendText(sender.getPlayerName()
+                    + " 채팅 무시: 역할 선택 전");
+            return;
+        }
+
+        // CHAT:역할:내용 형식으로 두 플레이어 모두에게 전달
+        String msg = Protocol.CHAT + senderRole + ":" + text;
+
+        player1.WriteOne(msg);
+        player2.WriteOne(msg);
+    }
+
+
     // 두 플레이어에게 현재 역할 상태 전달
     public synchronized void broadcastRoleState() {
 
