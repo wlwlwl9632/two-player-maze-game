@@ -18,49 +18,37 @@ public class GameRoom {
     // 게임 시작 여부
     private boolean gameStarted = false;
 
-
     public GameRoom(Server server) {
-
         this.server = server;
     }
-
 
     // 접속한 두 플레이어 등록
     public synchronized void setPlayers(
             UserService player1, UserService player2) {
-
         this.player1 = player1;
         this.player2 = player2;
     }
-
 
     // 역할 선택 처리
     // synchronized : 두 플레이어의 동시 선택을 순서대로 처리
     public synchronized void handleRoleSelection(
             UserService requester, String role) {
-
         String myRole;
         String otherRole;
 
         // 요청한 플레이어가 누구인지 확인
         if (requester == player1) {
-
             myRole = player1Role;
             otherRole = player2Role;
-
         } else if (requester == player2) {
-
             myRole = player2Role;
             otherRole = player1Role;
-
         } else {
-
             return;
         }
 
         // 이미 게임이 시작된 경우
         if (gameStarted) {
-
             requester.WriteOne(Protocol.ROLE_REJECTED + "GAME_STARTED");
             return;
         }
@@ -68,42 +56,32 @@ public class GameRoom {
         // 올바른 역할인지 검사
         if (!role.equals(Protocol.RUNNER)
                 && !role.equals(Protocol.OBSERVER)) {
-
             requester.WriteOne(Protocol.ROLE_REJECTED + "INVALID_ROLE");
             return;
         }
 
         // 이미 역할을 선택한 플레이어인지 검사
         if (!myRole.equals(Protocol.NONE)) {
-
             requester.WriteOne(Protocol.ROLE_REJECTED + "ALREADY_SELECTED");
             return;
         }
 
         // 상대방이 이미 선택한 역할인지 검사
         if (role.equals(otherRole)) {
-
-            server.AppendText(requester.getPlayerName()
-                    + " 역할 선택 거부: " + role);
-
+            server.AppendText(requester.getPlayerName() + " 역할 선택 거부: " + role);
             requester.WriteOne(Protocol.ROLE_REJECTED + role);
 
             // 현재 역할 상태 다시 전달
             broadcastRoleState();
-
             return;
         }
 
         // 요청한 플레이어의 역할만 저장
         if (requester == player1) {
-
             player1Role = role;
-
         } else {
-
             player2Role = role;
         }
-
         server.AppendText(requester.getPlayerName() + " 역할 선택: " + role);
 
         // 두 클라이언트 모두에게 현재 역할 상태 전달
@@ -112,9 +90,7 @@ public class GameRoom {
         // 두 플레이어 모두 직접 선택했는지 확인
         if (!player1Role.equals(Protocol.NONE)
                 && !player2Role.equals(Protocol.NONE)) {
-
             gameStarted = true;
-
             server.AppendText("두 플레이어 역할 선택 완료!");
             server.AppendText("Player1 : " + player1Role);
             server.AppendText("Player2 : " + player2Role);
@@ -125,15 +101,12 @@ public class GameRoom {
         }
     }
 
-
     // 채팅 처리
     // 클라이언트는 내용만 보내고, 보낸 사람의 역할은 서버가 확인해서 붙인다
     // synchronized : 두 플레이어가 동시에 채팅해도 두 화면의 채팅 순서를 같게 유지
     public synchronized void handleChat(UserService sender, String text) {
-
         // 앞뒤 공백 제거, 빈 메시지는 무시
         text = text.trim();
-
         if (text.isEmpty()) {
             return;
         }
@@ -145,47 +118,32 @@ public class GameRoom {
 
         // 보낸 플레이어의 역할 확인
         String senderRole;
-
         if (sender == player1) {
-
             senderRole = player1Role;
-
         } else if (sender == player2) {
-
             senderRole = player2Role;
-
         } else {
-
             return;
         }
 
         // 역할을 고르기 전에는 채팅 불가
         if (senderRole.equals(Protocol.NONE)) {
-
-            server.AppendText(sender.getPlayerName()
-                    + " 채팅 무시: 역할 선택 전");
+            server.AppendText(sender.getPlayerName() + " 채팅 무시: 역할 선택 전");
             return;
         }
 
         // CHAT:역할:내용 형식으로 두 플레이어 모두에게 전달
         String msg = Protocol.CHAT + senderRole + ":" + text;
-
         player1.WriteOne(msg);
         player2.WriteOne(msg);
     }
 
-
     // 두 플레이어에게 현재 역할 상태 전달
     public synchronized void broadcastRoleState() {
-
-        String msg = Protocol.ROLE_STATE
-                + player1Role + ":"
-                + player2Role;
-
+        String msg = Protocol.ROLE_STATE + player1Role + ":" + player2Role;
         if (player1 != null) {
             player1.WriteOne(msg);
         }
-
         if (player2 != null) {
             player2.WriteOne(msg);
         }
