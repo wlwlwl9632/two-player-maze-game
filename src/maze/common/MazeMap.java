@@ -1,0 +1,136 @@
+package maze.common;
+
+import java.io.BufferedReader;
+import java.io.IOException;
+import java.io.InputStream;
+import java.io.InputStreamReader;
+import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
+import java.util.List;
+
+// 맵 파일(src/maps/*.txt)을 읽어 칸 정보를 보관
+// 서버(이동 판정)와 클라이언트(화면 그리기)가 같은 파일을 함께 사용한다
+public class MazeMap {
+
+    // 맵 최대 크기
+    public static final int MAX_WIDTH = 18;
+    public static final int MAX_HEIGHT = 14;
+
+    // 칸 종류
+    public static final char WALL = '#';
+    public static final char FLOOR = '.';
+    public static final char START = 'S';
+    public static final char PASSAGE = 'P';
+    public static final char VORTEX = 'V';
+    public static final char OBSTACLE = 'X';
+    public static final char EXIT = 'E';
+
+    private final char[][] tiles;   // tiles[y][x]
+    private final int width;
+    private final int height;
+    private final int startX;
+    private final int startY;
+    private final String imagePath;
+
+    private MazeMap(char[][] tiles, int startX, int startY, String imagePath) {
+        this.tiles = tiles;
+        this.height = tiles.length;
+        this.width = tiles[0].length;
+        this.startX = startX;
+        this.startY = startY;
+        this.imagePath = imagePath;
+    }
+
+    // 클래스패스에서 맵 파일 읽기 (예: "/maps/map1.txt")
+    public static MazeMap load(String resourcePath) throws IOException {
+        InputStream in = MazeMap.class.getResourceAsStream(resourcePath);
+        if (in == null) {
+            throw new IOException("맵 파일을 찾을 수 없습니다: " + resourcePath);
+        }
+
+        String imagePath = null;
+        List<String> rows = new ArrayList<>();
+        try (BufferedReader reader = new BufferedReader(
+                new InputStreamReader(in, StandardCharsets.UTF_8))) {
+            String line;
+            while ((line = reader.readLine()) != null) {
+                line = line.strip();
+                // 빈 줄, 주석은 건너뜀
+                if (line.isEmpty() || line.startsWith("//")) {
+                    continue;
+                }
+                if (line.startsWith("image=")) {
+                    imagePath = line.substring("image=".length()).trim();
+                    continue;
+                }
+                rows.add(line);
+            }
+        }
+
+        if (rows.isEmpty()) {
+            throw new IOException("맵에 칸 정보가 없습니다: " + resourcePath);
+        }
+        int height = rows.size();
+        int width = rows.get(0).length();
+        if (width > MAX_WIDTH || height > MAX_HEIGHT) {
+            throw new IOException("맵이 최대 크기(" + MAX_WIDTH + "x" + MAX_HEIGHT
+                    + ")보다 큽니다: " + width + "x" + height);
+        }
+
+        char[][] tiles = new char[height][];
+        int startX = -1;
+        int startY = -1;
+        for (int y = 0; y < height; y++) {
+            String row = rows.get(y);
+            if (row.length() != width) {
+                throw new IOException((y + 1) + "번째 줄의 길이가 다릅니다: " + row);
+            }
+            tiles[y] = row.toCharArray();
+            for (int x = 0; x < width; x++) {
+                if (tiles[y][x] == START) {
+                    startX = x;
+                    startY = y;
+                }
+            }
+        }
+        if (startX < 0) {
+            throw new IOException("시작 위치(S)가 없습니다: " + resourcePath);
+        }
+        return new MazeMap(tiles, startX, startY, imagePath);
+    }
+
+    // 맵 밖은 벽으로 취급
+    public char getTile(int x, int y) {
+        if (x < 0 || y < 0 || x >= width || y >= height) {
+            return WALL;
+        }
+        return tiles[y][x];
+    }
+
+    // 걸어서 들어갈 수 있는 칸인지
+    public boolean isWalkable(int x, int y) {
+        char t = getTile(x, y);
+        return t != WALL && t != OBSTACLE;
+    }
+
+    public int getWidth() {
+        return width;
+    }
+
+    public int getHeight() {
+        return height;
+    }
+
+    public int getStartX() {
+        return startX;
+    }
+
+    public int getStartY() {
+        return startY;
+    }
+
+    // 배경 그림 경로 (없으면 null)
+    public String getImagePath() {
+        return imagePath;
+    }
+}

@@ -23,3 +23,6 @@
 hs_err_pid*
 replay_pid*
 /bin/
+
+# Eclipse 작업공간 설정 (프로젝트 폴더를 작업공간으로 잘못 열면 생김)
+.metadata/
