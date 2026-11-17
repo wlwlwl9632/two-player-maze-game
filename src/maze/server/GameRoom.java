@@ -1,5 +1,10 @@
 package maze.server;
 
+import java.io.IOException;
+import java.util.Timer;
+import java.util.TimerTask;
+
+import maze.common.MazeMap;
 import maze.common.Protocol;
 
 // 두 플레이어의 역할 선택 및 게임 상태 관리
@@ -18,8 +23,27 @@ public class GameRoom {
     // 게임 시작 여부
     private boolean gameStarted = false;
 
+    // ---- 미로 상태 (판정은 서버가 한다) ----
+    private MazeMap map;
+    private int runnerX;
+    private int runnerY;
+    private String runnerDir = Protocol.DOWN;
+    private int hp = Protocol.MAX_HP;
+    // 이동을 받는 중인지 (게임 오버 · 탈출 후에는 false)
+    private boolean playing = false;
+    // 게임 오버 후 다시 시작 예약용
+    private final Timer resetTimer = new Timer("reset-timer", true);
+
     public GameRoom(Server server) {
         this.server = server;
+        try {
+            map = MazeMap.load(Protocol.FIRST_MAP);
+            server.AppendText("맵 불러옴: " + Protocol.FIRST_MAP
+                    + " (" + map.getWidth() + "x" + map.getHeight() + ")");
+        } catch (IOException e) {
+            server.AppendText("맵 불러오기 실패: " + e.getMessage());
+            e.printStackTrace();
+        }
     }
 
     // 접속한 두 플레이어 등록
@@ -98,6 +122,128 @@ public class GameRoom {
             // 두 클라이언트에 게임 시작 전달
             player1.WriteOne(Protocol.GAME_START);
             player2.WriteOne(Protocol.GAME_START);
+
+            // 러너를 시작 위치에 두고 위치 · 체력 전달
+            resetMaze();
+        }
+    }
+
+    // ---------------- 미로 이동 ----------------
+
+    // 러너를 시작 위치로, 체력을 가득 채워 두 플레이어에게 알림
+    private synchronized void resetMaze() {
+        if (map == null) {
+            return;
+        }
+        runnerX = map.getStartX();
+        runnerY = map.getStartY();
+        runnerDir = Protocol.UP;
+        hp = Protocol.MAX_HP;
+        playing = true;
+        broadcast(Protocol.POS + runnerX + ":" + runnerY + ":" + runnerDir);
+        broadcast(Protocol.HP + hp);
+    }
+
+    // 러너 이동 요청 처리
+    // synchronized : 이동 순서와 두 화면에 보내는 위치 순서를 같게 유지
+    public synchronized void handleMove(UserService requester, String dir) {
+        if (!playing || map == null) {
+            return;
+        }
+        // 러너만 움직일 수 있다
+        if (!getRole(requester).equals(Protocol.RUNNER)) {
+            return;
+        }
+
+        int nx = runnerX;
+        int ny = runnerY;
+        switch (dir) {
+            case Protocol.UP:    ny--; break;
+            case Protocol.DOWN:  ny++; break;
+            case Protocol.LEFT:  nx--; break;
+            case Protocol.RIGHT: nx++; break;
+            default:
+                return; // 알 수 없는 방향
+        }
+
+        char tile = map.getTile(nx, ny);
+
+        // 벽: 제자리에서 방향만 바꿈
+        if (tile == MazeMap.WALL) {
+            turn(dir);
+            requester.WriteOne(Protocol.BUMP + Protocol.WALL);
+            return;
+        }
+
+        // 장애물: 제자리, 체력 -1
+        if (tile == MazeMap.OBSTACLE) {
+            turn(dir);
+            requester.WriteOne(Protocol.BUMP + Protocol.OBSTACLE);
+            hp--;
+            broadcast(Protocol.HP + hp);
+            server.AppendText("러너가 장애물에 부딪힘. 남은 체력: " + hp);
+            if (hp <= 0) {
+                gameOver();
+            }
+            return;
+        }
+
+        // 이동 성공
+        runnerX = nx;
+        runnerY = ny;
+        runnerDir = dir;
+        broadcast(Protocol.POS + runnerX + ":" + runnerY + ":" + runnerDir);
+
+        // 출구 도착
+        if (tile == MazeMap.EXIT) {
+            playing = false;
+            server.AppendText("러너가 출구에 도착했습니다!");
+            broadcast(Protocol.CLEAR);
+        }
+    }
+
+    // 제자리에서 바라보는 방향만 바꿔 알림
+    private void turn(String dir) {
+        if (!dir.equals(runnerDir)) {
+            runnerDir = dir;
+            broadcast(Protocol.POS + runnerX + ":" + runnerY + ":" + runnerDir);
+        }
+    }
+
+    // 체력 0: 게임 오버를 알리고 잠시 뒤 처음부터 다시 시작
+    private void gameOver() {
+        playing = false;
+        server.AppendText("게임 오버! 잠시 후 다시 시작합니다.");
+        broadcast(Protocol.GAME_OVER);
+        resetTimer.schedule(new TimerTask() {
+            @Override
+            public void run() {
+                synchronized (GameRoom.this) {
+                    broadcast(Protocol.GAME_RESET);
+                    resetMaze();
+                }
+            }
+        }, Protocol.RESET_DELAY_MS);
+    }
+
+    // 플레이어의 역할
+    private String getRole(UserService user) {
+        if (user == player1) {
+            return player1Role;
+        }
+        if (user == player2) {
+            return player2Role;
+        }
+        return Protocol.NONE;
+    }
+
+    // 두 플레이어 모두에게 전송
+    private void broadcast(String msg) {
+        if (player1 != null) {
+            player1.WriteOne(msg);
+        }
+        if (player2 != null) {
+            player2.WriteOne(msg);
         }
     }
 

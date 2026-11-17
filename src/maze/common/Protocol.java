@@ -27,6 +27,32 @@ public class Protocol {
     public static final String CHAT = "CHAT:";
     public static final int MAX_CHAT_LENGTH = 200;                // 채팅 최대 글자 수
 
+    // 미로 이동 · 체력
+    // 클라이언트(러너) → 서버
+    public static final String MOVE = "MOVE:";                    // MOVE:방향
+    // 서버 → 클라이언트 (둘 다)
+    public static final String POS = "POS:";                      // POS:x:y:방향 (러너 위치와 바라보는 방향)
+    public static final String HP = "HP:";                        // HP:남은체력
+    public static final String GAME_OVER = "GAME_OVER";           // 체력 0
+    public static final String GAME_RESET = "GAME_RESET";         // 처음부터 다시 (뒤이어 POS, HP가 온다)
+    public static final String CLEAR = "CLEAR";                   // 출구 도착
+    // 서버 → 러너
+    public static final String BUMP = "BUMP:";                    // BUMP:WALL 또는 BUMP:OBSTACLE
+
+    // 방향
+    public static final String UP = "UP";
+    public static final String DOWN = "DOWN";
+    public static final String LEFT = "LEFT";
+    public static final String RIGHT = "RIGHT";
+
+    // 부딪힌 대상
+    public static final String WALL = "WALL";
+    public static final String OBSTACLE = "OBSTACLE";
+
+    public static final int MAX_HP = 3;                           // 러너 최대 체력
+    public static final String FIRST_MAP = "/maps/map1.txt";      // 시작 맵
+    public static final long RESET_DELAY_MS = 3000;               // 게임 오버 후 다시 시작까지
+
     private Protocol() {
     }
 }

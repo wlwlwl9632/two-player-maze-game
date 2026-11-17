@@ -9,6 +9,7 @@ import java.awt.event.KeyEvent;
 import java.awt.event.WindowAdapter;
 import java.awt.event.WindowEvent;
 
+import java.io.IOException;
 import java.net.URL;
 
 import javax.swing.ImageIcon;
@@ -19,6 +20,7 @@ import javax.swing.JLayeredPane;
 import javax.swing.JOptionPane;
 import javax.swing.Timer;
 
+import maze.common.MazeMap;
 import maze.common.Protocol;
 
 // 클라이언트 화면 및 역할 선택 처리
@@ -63,6 +65,13 @@ public class ClientView extends JFrame {
     private boolean gameStarted = false;
     // 아무 키나 입력받기 위한 객체
     private KeyEventDispatcher keyDispatcher;
+    // 러너 게임 화면 (러너일 때만, 게임 화면으로 넘어간 뒤 생성)
+    private RunnerGameScreen runnerScreen;
+    // 게임 화면이 만들어지기 전에 도착한 위치 · 체력을 보관
+    private int runnerX = -1;
+    private int runnerY = -1;
+    private String runnerDir = Protocol.UP;
+    private int runnerHp = Protocol.MAX_HP;
     // 생성자
     public ClientView(String ip_addr, String port_no) {
         setTitle("Guide And Runner");
@@ -99,6 +108,16 @@ public class ClientView extends JFrame {
             @Override
             public void windowClosed(WindowEvent e) {
                 removeKeyDispatcher();
+                if (runnerScreen != null) {
+                    runnerScreen.stop();
+                }
+            }
+            // 다른 창을 누르면 방향키를 뗀 것으로 처리
+            @Override
+            public void windowDeactivated(WindowEvent e) {
+                if (runnerScreen != null) {
+                    runnerScreen.releaseKeys();
+                }
             }
         });
         // 서버 자동 접속
@@ -186,6 +205,11 @@ public class ClientView extends JFrame {
                     showRoleSelectionScreen();
                     return true;
                 }
+                // 러너 게임 화면: 방향키는 채팅 입력 중이어도 이동으로 처리
+                if (currentScreen == GAME_SCREEN && runnerScreen != null
+                        && ClientView.this.isActive()) {
+                    return runnerScreen.handleKey(e);
+                }
                 return false;
             }
         };
@@ -261,7 +285,58 @@ public class ClientView extends JFrame {
             if (data.length == 3) {
                 String senderRole = data[1];
                 String text = data[2];
-                chatPanel.appendChat(getSenderLabel(senderRole), text);
+                // 서버가 붙여 준 역할이 내 역할과 같으면 내가 보낸 메시지
+                chatPanel.appendChat(senderRole, senderRole.equals(getMyRole()), text);
+            }
+        }
+
+        // 러너 위치 (POS:x:y:방향)
+        else if (msg.startsWith(Protocol.POS)) {
+            String[] data = msg.split(":");
+            if (data.length == 4) {
+                runnerX = Integer.parseInt(data[1]);
+                runnerY = Integer.parseInt(data[2]);
+                runnerDir = data[3];
+                if (runnerScreen != null) {
+                    runnerScreen.onPos(runnerX, runnerY, runnerDir);
+                }
+            }
+        }
+
+        // 러너 체력 (HP:n)
+        else if (msg.startsWith(Protocol.HP)) {
+            runnerHp = Integer.parseInt(msg.substring(Protocol.HP.length()));
+            if (runnerScreen != null) {
+                runnerScreen.onHp(runnerHp);
+            }
+        }
+
+        // 벽 · 장애물에 부딪힘 (러너만 받음)
+        else if (msg.startsWith(Protocol.BUMP)) {
+            if (runnerScreen != null) {
+                runnerScreen.onBump(msg.substring(Protocol.BUMP.length()));
+            }
+        }
+
+        // 게임 오버 → 잠시 뒤 GAME_RESET
+        else if (msg.equals(Protocol.GAME_OVER)) {
+            chatPanel.appendSystem("체력이 모두 떨어졌습니다. 잠시 후 처음부터 다시 시작합니다.");
+            if (runnerScreen != null) {
+                runnerScreen.onGameOver();
+            }
+        }
+        else if (msg.equals(Protocol.GAME_RESET)) {
+            chatPanel.appendSystem("처음부터 다시 시작합니다.");
+            if (runnerScreen != null) {
+                runnerScreen.onReset();
+            }
+        }
+
+        // 출구 도착
+        else if (msg.equals(Protocol.CLEAR)) {
+            chatPanel.appendSystem("출구에 도착했습니다! 탈출 성공!");
+            if (runnerScreen != null) {
+                runnerScreen.onClear();
             }
         }
 
@@ -291,21 +366,6 @@ public class ClientView extends JFrame {
             return player2Role;
         }
         return Protocol.NONE;
-    }
-
-    // 채팅에 표시할 보낸 사람 이름
-    // 서버가 붙여 준 역할이 내 역할과 같으면 내가 보낸 메시지
-    private String getSenderLabel(String senderRole) {
-        if (senderRole.equals(getMyRole())) {
-            return "(나)";
-        }
-        if (senderRole.equals(Protocol.RUNNER)) {
-            return "[러너]";
-        }
-        if (senderRole.equals(Protocol.OBSERVER)) {
-            return "[관찰자]";
-        }
-        return "[" + senderRole + "]";
     }
 
     // 상대방 역할 확인
@@ -462,6 +522,21 @@ public class ClientView extends JFrame {
         observerButton.setEnabled(false);
         runnerButton.setEnabled(false);
 
+        // 기다리는 1초 동안 게임 화면 이미지를 미리 읽어 둠 (화면 전환 때 멈추지 않게)
+        if (getMyRole().equals(Protocol.RUNNER)) {
+            Thread preload = new Thread(() -> {
+                RunnerSprites.get();
+                Theme.loadImage("/images/hp.png");
+                try {
+                    Theme.loadImage(MazeMap.load(Protocol.FIRST_MAP).getImagePath());
+                } catch (IOException e) {
+                    // 실제 화면을 만들 때 다시 시도하고 오류를 알림
+                }
+            }, "image-preload");
+            preload.setDaemon(true);
+            preload.start();
+        }
+
         // 1초 후 게임 화면으로 전환
         Timer timer = new Timer(1000, e -> showGameScreen());
         timer.setRepeats(false);
@@ -477,12 +552,46 @@ public class ClientView extends JFrame {
         System.out.println("내 번호: Player" + playerNumber);
         System.out.println("내 역할: " + getMyRole());
 
-        // 채팅창 표시 (임시 위치: 화면 아래쪽)
+        // 러너: 미로 화면으로 교체
+        if (getMyRole().equals(Protocol.RUNNER)) {
+            showRunnerScreen();
+        }
+
+        // 채팅창 표시 (관찰자는 아직 임시 위치: 화면 아래쪽)
         chatPanel.setVisible(true);
         chatPanel.appendSystem("게임이 시작되었습니다. 내 역할: "
                 + (getMyRole().equals(Protocol.RUNNER) ? "러너" : "관찰자"));
+        if (getMyRole().equals(Protocol.RUNNER) && runnerScreen != null) {
+            // 방향키와 왼쪽 Ctrl은 채팅 입력 중에도 동작한다
+            chatPanel.appendSystem("방향키: 이동  ·  왼쪽 Ctrl: 조사 / 상호작용");
+        }
         chatPanel.focusInput();
 
-        // 추후 여기서 GameFrame 또는 GamePanel 실행
+        // 관찰자 화면은 추후 구현
+    }
+
+    // 러너 게임 화면 (미로 + 체력 + 목표 + 단서 + 채팅 + 상호작용)
+    private void showRunnerScreen() {
+        MazeMap map;
+        try {
+            map = MazeMap.load(Protocol.FIRST_MAP);
+        } catch (IOException e) {
+            e.printStackTrace();
+            JOptionPane.showMessageDialog(this, "맵을 불러올 수 없습니다.\n" + e.getMessage());
+            return;
+        }
+
+        // 채팅창을 역할 선택 화면에서 떼어 게임 화면으로 옮김
+        layeredPane.remove(chatPanel);
+        runnerScreen = new RunnerGameScreen(network, map, chatPanel);
+        setContentPane(runnerScreen);
+        pack();
+        setLocationRelativeTo(null);
+
+        // 게임 화면이 만들어지기 전에 받은 위치 · 체력 반영
+        if (runnerX >= 0) {
+            runnerScreen.onPos(runnerX, runnerY, runnerDir);
+        }
+        runnerScreen.onHp(runnerHp);
     }
 }

@@ -73,10 +73,21 @@ public class UserService extends Thread {
         while (true) {
             try {
                 String msg = dis.readUTF();
-                server.AppendText(playerName + " : " + msg);
 
+                // 이동 요청은 키를 누르는 동안 계속 들어오므로 서버 화면에 찍지 않음
+                if (!msg.startsWith(Protocol.MOVE)) {
+                    server.AppendText(playerName + " : " + msg);
+                }
+
+                // 러너 이동 요청
+                if (msg.startsWith(Protocol.MOVE)) {
+                    String dir = msg.substring(Protocol.MOVE.length())
+                            .trim()
+                            .toUpperCase(Locale.ROOT);
+                    room.handleMove(this, dir);
+                }
                 // 역할 선택 요청인지 확인
-                if (msg.startsWith(Protocol.ROLE_SELECT)) {
+                else if (msg.startsWith(Protocol.ROLE_SELECT)) {
                     String role = msg.substring(Protocol.ROLE_SELECT.length())
                             .trim()
                             .toUpperCase(Locale.ROOT);
