@@ -29,6 +29,8 @@ public class GameRoom {
     private int runnerY;
     private String runnerDir = Protocol.DOWN;
     private int hp = Protocol.MAX_HP;
+    // 관찰자 지도에 밝혀진 칸 (explored[y][x], MazeMap의 tiles와 같은 순서)
+    private boolean[][] explored;
     // 이동을 받는 중인지 (게임 오버 · 탈출 후에는 false)
     private boolean playing = false;
     // 게임 오버 후 다시 시작 예약용
@@ -140,6 +142,9 @@ public class GameRoom {
         runnerDir = Protocol.UP;
         hp = Protocol.MAX_HP;
         playing = true;
+        // 탐색 기록을 새로 만들고 시작 위치 주변부터 밝힘 (POS보다 먼저)
+        explored = new boolean[map.getHeight()][map.getWidth()];
+        revealAround(runnerX, runnerY);
         broadcast(Protocol.POS + runnerX + ":" + runnerY + ":" + runnerDir);
         broadcast(Protocol.HP + hp);
     }
@@ -192,6 +197,8 @@ public class GameRoom {
         runnerX = nx;
         runnerY = ny;
         runnerDir = dir;
+        // 새 위치 주변을 관찰자 지도에 밝힘 (좌표를 바꾼 뒤, POS보다 먼저)
+        revealAround(runnerX, runnerY);
         broadcast(Protocol.POS + runnerX + ":" + runnerY + ":" + runnerDir);
 
         // 출구 도착
@@ -224,6 +231,41 @@ public class GameRoom {
                 }
             }
         }, Protocol.RESET_DELAY_MS);
+    }
+
+    // (cx, cy) 주변 1칸(3x3) 중 아직 밝히지 않은 칸을 기록하고 관찰자에게 알림
+    // 이미 synchronized 메서드(resetMaze, handleMove) 안에서만 호출된다
+    private void revealAround(int cx, int cy) {
+        UserService observer = getObserver();
+        for (int dy = -1; dy <= 1; dy++) {
+            for (int dx = -1; dx <= 1; dx++) {
+                int x = cx + dx;
+                int y = cy + dy;
+                // 맵 밖은 건너뜀 (배열 범위를 직접 확인)
+                if (x < 0 || y < 0 || x >= map.getWidth() || y >= map.getHeight()) {
+                    continue;
+                }
+                // 이미 밝힌 칸은 다시 보내지 않음
+                if (explored[y][x]) {
+                    continue;
+                }
+                explored[y][x] = true;
+                if (observer != null) {
+                    observer.WriteOne(Protocol.EXPLORED + x + ":" + y);
+                }
+            }
+        }
+    }
+
+    // 관찰자 역할의 플레이어 (없으면 null)
+    private UserService getObserver() {
+        if (Protocol.OBSERVER.equals(player1Role)) {
+            return player1;
+        }
+        if (Protocol.OBSERVER.equals(player2Role)) {
+            return player2;
+        }
+        return null;
     }
 
     // 플레이어의 역할

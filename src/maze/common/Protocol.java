@@ -38,6 +38,9 @@ public class Protocol {
     public static final String CLEAR = "CLEAR";                   // 출구 도착
     // 서버 → 러너
     public static final String BUMP = "BUMP:";                    // BUMP:WALL 또는 BUMP:OBSTACLE
+    // 서버 → 관찰자
+    // 러너 주변 1칸 중 새로 밝혀진 칸 (한 칸에 한 번만, POS보다 먼저 보냄)
+    public static final String EXPLORED = "EXPLORED:";            // EXPLORED:x:y
 
     // 방향
     public static final String UP = "UP";
