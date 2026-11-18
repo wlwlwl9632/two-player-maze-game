@@ -137,24 +137,42 @@ public class DeskPanel extends JPanel {
         g.drawRect(0, 0, getWidth() - 1, getHeight() - 1);
         g.drawRect(1, 1, getWidth() - 3, getHeight() - 3);
 
-        // 물건들 (그림이 생기기 전까지는 색 상자 + 이름)
-        g.setFont(Theme.font(Font.BOLD, 13));
-        FontMetrics fm = g.getFontMetrics();
+        // 물건을 펼친 동안에는 책상 물건을 그리지 않는다
+        // (펼친 창 바깥 여백으로 물건 이름이 삐져나와 보이지 않게)
+        if (openedView != null) {
+            return;
+        }
+
+        // 물건들: 그림이 있으면 그림 + 아래에 이름, 없으면 색 상자 + 가운데 이름
         for (DeskItem item : items) {
             Rectangle r = item.getBounds();
+
             // 그림자
             g.setColor(new Color(0, 0, 0, 90));
             g.fillRoundRect(r.x + 4, r.y + 5, r.width, r.height, 12, 12);
-            // 물건
-            g.setColor(item.getColor());
-            g.fillRoundRect(r.x, r.y, r.width, r.height, 12, 12);
-            g.setColor(item.getColor().brighter());
-            g.drawRoundRect(r.x, r.y, r.width - 1, r.height - 1, 12, 12);
-            // 이름 (가운데)
-            g.setColor(Color.WHITE);
-            int tx = r.x + (r.width - fm.stringWidth(item.getName())) / 2;
-            int ty = r.y + (r.height + fm.getAscent() - fm.getDescent()) / 2;
-            g.drawString(item.getName(), tx, ty);
+
+            if (item.getImage() != null) {
+                g.drawImage(item.getImage(), r.x, r.y, r.width, r.height, null);
+
+                // 이름은 그림을 가리지 않게 아래에 작게
+                g.setFont(Theme.font(Font.PLAIN, 12));
+                FontMetrics fm = g.getFontMetrics();
+                g.setColor(Theme.TEXT_DIM);
+                int tx = r.x + (r.width - fm.stringWidth(item.getName())) / 2;
+                g.drawString(item.getName(), tx, r.y + r.height + 18);
+            } else {
+                g.setColor(item.getColor());
+                g.fillRoundRect(r.x, r.y, r.width, r.height, 12, 12);
+                g.setColor(item.getColor().brighter());
+                g.drawRoundRect(r.x, r.y, r.width - 1, r.height - 1, 12, 12);
+
+                g.setFont(Theme.font(Font.BOLD, 13));
+                FontMetrics fm = g.getFontMetrics();
+                g.setColor(Color.WHITE);
+                int tx = r.x + (r.width - fm.stringWidth(item.getName())) / 2;
+                int ty = r.y + (r.height + fm.getAscent() - fm.getDescent()) / 2;
+                g.drawString(item.getName(), tx, ty);
+            }
         }
     }
 }

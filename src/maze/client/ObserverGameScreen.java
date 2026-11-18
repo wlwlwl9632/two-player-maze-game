@@ -60,14 +60,16 @@ public class ObserverGameScreen extends JPanel {
         // 핸드폰: 러너가 어디쯤 있는지 (지도)
         mapView = new ObserverMapView(map, PHONE_MAP_W, PHONE_MAP_H);
         desk.addItem(new DeskItem("핸드폰",
-                new Rectangle(28, 236, 84, 124), new Color(0x30343F), makePhoneContent()));
+                new Rectangle(28, 236, 84, 124), new Color(0x30343F),
+                "/images/desk/phone.png", makePhoneContent()));
 
         // 해석의 책: 러너가 알려 준 힌트 풀기 (퍼즐 단계에서 탭 추가)
         book.addTab("문양", Theme.makeText(
                 "러너가 발견한 문양의 뜻이 적히는 곳입니다.\n(퍼즐 단계에서 채워질 예정)",
                 Theme.TEXT_DIM, 12));
         desk.addItem(new DeskItem("해석의 책",
-                new Rectangle(176, 96, 156, 112), new Color(0x6B2E2E), book));
+                new Rectangle(176, 96, 156, 112), new Color(0x6B2E2E),
+                "/images/desk/book.png", book));
 
         // 새 물건(쪽지 등)은 여기에 desk.addItem(...) 한 줄을 추가하면 된다
 
