@@ -11,6 +11,8 @@ import java.awt.event.WindowEvent;
 
 import java.io.IOException;
 import java.net.URL;
+import java.util.ArrayList;
+import java.util.List;
 
 import javax.swing.ImageIcon;
 import javax.swing.JButton;
@@ -67,6 +69,10 @@ public class ClientView extends JFrame {
     private KeyEventDispatcher keyDispatcher;
     // 러너 게임 화면 (러너일 때만, 게임 화면으로 넘어간 뒤 생성)
     private RunnerGameScreen runnerScreen;
+    // 관찰자 게임 화면 (관찰자일 때만, 게임 화면으로 넘어간 뒤 생성)
+    private ObserverGameScreen observerScreen;
+    // 관찰자 화면이 만들어지기 전에 도착한 EXPLORED 칸들 (여러 개라 목록으로 보관)
+    private final List<int[]> pendingExplored = new ArrayList<>();
     // 게임 화면이 만들어지기 전에 도착한 위치 · 체력을 보관
     private int runnerX = -1;
     private int runnerY = -1;
@@ -300,6 +306,24 @@ public class ClientView extends JFrame {
                 if (runnerScreen != null) {
                     runnerScreen.onPos(runnerX, runnerY, runnerDir);
                 }
+                if (observerScreen != null) {
+                    observerScreen.onPos(runnerX, runnerY, runnerDir);
+                }
+            }
+        }
+
+        // 관찰자 지도에 새로 밝혀진 칸 (EXPLORED:x:y, 관찰자만 받음)
+        else if (msg.startsWith(Protocol.EXPLORED)) {
+            String[] data = msg.split(":");
+            if (data.length == 3) {
+                int x = Integer.parseInt(data[1]);
+                int y = Integer.parseInt(data[2]);
+                if (observerScreen != null) {
+                    observerScreen.onExplored(x, y);
+                } else {
+                    // 화면이 아직 없으면 보관했다가 화면을 만들 때 반영
+                    pendingExplored.add(new int[] { x, y });
+                }
             }
         }
 
@@ -308,6 +332,9 @@ public class ClientView extends JFrame {
             runnerHp = Integer.parseInt(msg.substring(Protocol.HP.length()));
             if (runnerScreen != null) {
                 runnerScreen.onHp(runnerHp);
+            }
+            if (observerScreen != null) {
+                observerScreen.onHp(runnerHp);
             }
         }
 
@@ -329,6 +356,12 @@ public class ClientView extends JFrame {
             chatPanel.appendSystem("처음부터 다시 시작합니다.");
             if (runnerScreen != null) {
                 runnerScreen.onReset();
+            }
+            // 관찰자 지도를 다시 어둡게 (뒤이어 시작 위치 주변 EXPLORED가 온다)
+            if (observerScreen != null) {
+                observerScreen.onReset();
+            } else {
+                pendingExplored.clear();
             }
         }
 
@@ -552,12 +585,13 @@ public class ClientView extends JFrame {
         System.out.println("내 번호: Player" + playerNumber);
         System.out.println("내 역할: " + getMyRole());
 
-        // 러너: 미로 화면으로 교체
+        // 역할에 맞는 게임 화면으로 교체
         if (getMyRole().equals(Protocol.RUNNER)) {
             showRunnerScreen();
+        } else if (getMyRole().equals(Protocol.OBSERVER)) {
+            showObserverScreen();
         }
 
-        // 채팅창 표시 (관찰자는 아직 임시 위치: 화면 아래쪽)
         chatPanel.setVisible(true);
         chatPanel.appendSystem("게임이 시작되었습니다. 내 역할: "
                 + (getMyRole().equals(Protocol.RUNNER) ? "러너" : "관찰자"));
@@ -565,9 +599,39 @@ public class ClientView extends JFrame {
             // 방향키와 왼쪽 Ctrl은 채팅 입력 중에도 동작한다
             chatPanel.appendSystem("방향키: 이동  ·  왼쪽 Ctrl: 조사 / 상호작용");
         }
+        if (getMyRole().equals(Protocol.OBSERVER) && observerScreen != null) {
+            chatPanel.appendSystem("책상 위 물건을 클릭해 보세요. 핸드폰: 러너 위치  ·  해석의 책: 힌트 풀기");
+        }
         chatPanel.focusInput();
+    }
 
-        // 관찰자 화면은 추후 구현
+    // 관찰자 게임 화면 (지도 + 러너 체력 + 해석의 책 + 채팅)
+    private void showObserverScreen() {
+        MazeMap map;
+        try {
+            map = MazeMap.load(Protocol.FIRST_MAP);
+        } catch (IOException e) {
+            e.printStackTrace();
+            JOptionPane.showMessageDialog(this, "맵을 불러올 수 없습니다.\n" + e.getMessage());
+            return;
+        }
+
+        // 채팅창을 역할 선택 화면에서 떼어 게임 화면으로 옮김
+        layeredPane.remove(chatPanel);
+        observerScreen = new ObserverGameScreen(map, chatPanel);
+        setContentPane(observerScreen);
+        pack();
+        setLocationRelativeTo(null);
+
+        // 게임 화면이 만들어지기 전에 받은 탐색 칸 · 위치 · 체력 반영
+        for (int[] cell : pendingExplored) {
+            observerScreen.onExplored(cell[0], cell[1]);
+        }
+        pendingExplored.clear();
+        if (runnerX >= 0) {
+            observerScreen.onPos(runnerX, runnerY, runnerDir);
+        }
+        observerScreen.onHp(runnerHp);
     }
 
     // 러너 게임 화면 (미로 + 체력 + 목표 + 단서 + 채팅 + 상호작용)
