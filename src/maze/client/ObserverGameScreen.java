@@ -1,0 +1,156 @@
+package maze.client;
+
+import java.awt.BorderLayout;
+import java.awt.Color;
+import java.awt.Dimension;
+import java.awt.Graphics;
+import java.awt.GridBagLayout;
+import java.awt.Rectangle;
+
+import javax.swing.BorderFactory;
+import javax.swing.JPanel;
+import javax.swing.JTextArea;
+
+import maze.common.MazeMap;
+
+// 관찰자 게임 화면
+//
+// ┌──────────── 책상 ────────────┐ ┌─ 러너 체력 ─┐
+// │  물건을 클릭하면 펼쳐진다      │ ├─ 안내 ──────┤
+// │ [핸드폰]   [해석의 책]         │ │            │
+// └──────────────────────────────┘ │            │
+// ┌──────────── 채팅 ────────────┐ │            │
+// └──────────────────────────────┘ └────────────┘
+//
+// 크기와 여백, 채팅 위치는 러너 화면(RunnerGameScreen)과 같게 맞췄다
+public class ObserverGameScreen extends JPanel {
+
+    private static final long serialVersionUID = 1L;
+
+    public static final int WIDTH = 784;
+    public static final int HEIGHT = 620;
+
+    private static final int MARGIN = 12;
+    private static final int GAP = 12;
+    private static final int SIDE_W = 252;
+    private static final int BOTTOM_H = 198;
+    private static final int HP_H = 80;
+
+    // 핸드폰 안 지도 크기 (펼친 창 안에 들어가는 크기)
+    private static final int PHONE_MAP_W = 440;
+    private static final int PHONE_MAP_H = 290;
+
+    private final DeskPanel desk = new DeskPanel();
+    private final ObserverMapView mapView;
+    private final BookView book = new BookView();
+    private final HpView hpView = new HpView();
+
+    public ObserverGameScreen(MazeMap map, ChatPanel chatPanel) {
+        setLayout(null);
+        setPreferredSize(new Dimension(WIDTH, HEIGHT));
+        setBackground(Theme.BACKGROUND);
+
+        int deskW = WIDTH - MARGIN * 2 - GAP - SIDE_W;    // 496
+        int deskH = HEIGHT - MARGIN * 2 - GAP - BOTTOM_H; // 386
+        int sideX = MARGIN + deskW + GAP;
+        int bottomY = MARGIN + deskH + GAP;
+
+        // ---- 책상 위 물건들 ----
+
+        // 핸드폰: 러너가 어디쯤 있는지 (지도)
+        mapView = new ObserverMapView(map, PHONE_MAP_W, PHONE_MAP_H);
+        desk.addItem(new DeskItem("핸드폰",
+                new Rectangle(28, 236, 84, 124), new Color(0x30343F),
+                "/images/desk/phone.png", makePhoneContent()));
+
+        // 해석의 책: 러너가 알려 준 힌트 풀기 (퍼즐 단계에서 탭 추가)
+        book.addTab("문양", Theme.makeText(
+                "러너가 발견한 문양의 뜻이 적히는 곳입니다.\n(퍼즐 단계에서 채워질 예정)",
+                Theme.TEXT_DIM, 12));
+        desk.addItem(new DeskItem("해석의 책",
+                new Rectangle(176, 96, 156, 112), new Color(0x6B2E2E),
+                "/images/desk/book.png", book));
+
+        // 새 물건(쪽지 등)은 여기에 desk.addItem(...) 한 줄을 추가하면 된다
+
+        desk.setBounds(MARGIN, MARGIN, deskW, deskH);
+        add(desk);
+
+        // ---- 오른쪽 ----
+
+        // 러너 체력 (항상 보임)
+        CardPanel hpCard = new CardPanel("러너 체력");
+        JPanel hpRow = Theme.clear(new JPanel(new BorderLayout()));
+        hpRow.add(hpView, BorderLayout.WEST);
+        hpCard.add(hpRow, BorderLayout.CENTER);
+        hpCard.setBounds(sideX, MARGIN, SIDE_W, HP_H);
+        add(hpCard);
+
+        // 안내
+        CardPanel guideCard = new CardPanel("안내");
+        guideCard.add(Theme.makeText(
+                "책상 위 물건을 클릭하면 펼쳐집니다.\n"
+                + "[내려놓기]를 누르면 다시 책상에 놓입니다.\n\n"
+                + "· 핸드폰 : 러너가 어디쯤 있는지\n"
+                + "· 해석의 책 : 러너가 알려 준 힌트 풀기\n\n"
+                + "채팅으로 러너에게 길과 답을 알려 주세요.",
+                Theme.TEXT, 12), BorderLayout.CENTER);
+        int guideY = MARGIN + HP_H + GAP;
+        guideCard.setBounds(sideX, guideY, SIDE_W, HEIGHT - MARGIN - guideY);
+        add(guideCard);
+
+        // ---- 채팅 (러너 화면과 같은 위치) ----
+        chatPanel.setBounds(MARGIN, bottomY, deskW, BOTTOM_H);
+        chatPanel.setVisible(true);
+        add(chatPanel);
+    }
+
+    // 핸드폰을 펼쳤을 때 보이는 내용: 지도 + 아래 설명 한 줄
+    private JPanel makePhoneContent() {
+        JPanel phone = new JPanel(new BorderLayout());
+        phone.setBackground(Theme.PANEL);
+
+        // 지도는 정해 둔 크기 그대로 가운데에 (GridBagLayout은 가운데 정렬)
+        JPanel center = Theme.clear(new JPanel(new GridBagLayout()));
+        center.add(mapView);
+        phone.add(center, BorderLayout.CENTER);
+
+        JTextArea legend = Theme.makeText(
+                "주황 원 : 러너   ·   검은 칸 : 아직 탐색하지 않은 곳",
+                Theme.TEXT_DIM, 11);
+        legend.setBorder(BorderFactory.createEmptyBorder(0, 12, 8, 12));
+        phone.add(legend, BorderLayout.SOUTH);
+        return phone;
+    }
+
+    @Override
+    protected void paintComponent(Graphics g) {
+        g.setColor(Theme.BACKGROUND);
+        g.fillRect(0, 0, getWidth(), getHeight());
+    }
+
+    // 책 (퍼즐 단계에서 탭을 추가할 때 사용)
+    public BookView getBook() {
+        return book;
+    }
+
+    // ---------------- 서버 메시지 반영 ----------------
+    // 핸드폰을 펼치지 않았을 때도 지도는 계속 갱신된다 (펼치면 최신 상태가 보임)
+
+    public void onExplored(int x, int y) {
+        mapView.reveal(x, y);
+    }
+
+    public void onPos(int x, int y, String dir) {
+        mapView.setRunner(x, y, dir);
+    }
+
+    public void onHp(int hp) {
+        hpView.setHp(hp);
+    }
+
+    // GAME_RESET: 지도를 다시 어둡게 (뒤이어 EXPLORED, POS가 다시 온다)
+    public void onReset() {
+        mapView.reset();
+    }
+}
