@@ -56,6 +56,7 @@ public class Protocol {
     public static final int MAX_HP = 3;                           // 러너 최대 체력
     public static final String FIRST_MAP = "/maps/map1.txt";      // 시작 맵
     public static final long RESET_DELAY_MS = 3000;               // 게임 오버 후 다시 시작까지
+    public static final long HIT_COOLDOWN_MS = 1000;              // 장애물에 부딪힌 뒤 무적 시간
 
     private Protocol() {
     }

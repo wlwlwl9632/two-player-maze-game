@@ -41,8 +41,12 @@ public class GameRoom {
     private boolean[][] explored;
     // 방마다의 탐색 기록 ("열,행" → explored). 갔던 방에 다시 들어가면 밝혀 둔 칸이 그대로 보인다
     private final Map<String, boolean[][]> exploredByRoom = new HashMap<>();
-    // 이동을 받는 중인지 (게임 오버 · 탈출 후에는 false)
+    // 이동을 받는 중인지 (게임 오버 · 탈출 · 상대 퇴장 후에는 false)
     private boolean playing = false;
+    // 한 명이라도 나갔는지 (나간 뒤에는 게임을 다시 시작하지 않는다)
+    private boolean playerLeft = false;
+    // 마지막으로 장애물에 부딪혀 체력이 줄어든 시각 (무적 시간 계산용)
+    private long lastHitTime = 0;
     // 게임 오버 후 다시 시작 예약용
     private final Timer resetTimer = new Timer("reset-timer", true);
 
@@ -82,6 +86,12 @@ public class GameRoom {
             myRole = player2Role;
             otherRole = player1Role;
         } else {
+            return;
+        }
+
+        // 상대가 이미 나간 경우 (혼자서는 시작할 수 없음)
+        if (playerLeft) {
+            requester.WriteOne(Protocol.ROLE_REJECTED + "OPPONENT_LEFT");
             return;
         }
 
@@ -146,7 +156,7 @@ public class GameRoom {
 
     // 러너를 시작 위치로, 체력을 가득 채워 두 플레이어에게 알림
     private synchronized void resetMaze() {
-        if (world == null) {
+        if (world == null || playerLeft) {
             return;
         }
         roomX = world.getStartRoomX();
@@ -156,6 +166,7 @@ public class GameRoom {
         runnerY = map.getStartY();
         runnerDir = Protocol.UP;
         hp = Protocol.MAX_HP;
+        lastHitTime = 0;
         playing = true;
         // 탐색 기록을 모두 지우고 시작 방부터 (ROOM → EXPLORED → POS 순서)
         exploredByRoom.clear();
@@ -208,6 +219,13 @@ public class GameRoom {
         // 장애물: 제자리, 체력 -1
         if (tile == MazeMap.OBSTACLE) {
             turn(dir);
+            // 방금 부딪혔으면 무적 시간 동안은 체력을 깎지 않는다
+            // (키를 누르고 있으면 MOVE가 계속 와서 순식간에 체력이 0이 되는 것 방지)
+            long now = System.currentTimeMillis();
+            if (now - lastHitTime < Protocol.HIT_COOLDOWN_MS) {
+                return;
+            }
+            lastHitTime = now;
             requester.WriteOne(Protocol.BUMP + Protocol.OBSTACLE);
             hp--;
             broadcast(Protocol.HP + hp);
@@ -357,6 +375,22 @@ public class GameRoom {
         }
     }
 
+    // 플레이어 한 명의 연결이 끊어짐 (UserService의 수신 스레드가 끝날 때 호출)
+    // 게임을 멈추고 남은 플레이어에게 알린다
+    public synchronized void handlePlayerLeft(UserService leaver) {
+        if (playerLeft) {
+            return;     // 이미 처리함
+        }
+        playerLeft = true;
+        playing = false;    // 남은 러너가 보내는 MOVE는 이제 무시됨
+        server.AppendText(leaver.getPlayerName() + " 연결 종료 → 게임을 멈춥니다.");
+
+        UserService other = (leaver == player1) ? player2 : player1;
+        if (other != null) {
+            other.WriteOne(Protocol.OPPONENT_DISCONNECTED);
+        }
+    }
+
     // 체력 0: 게임 오버를 알리고 잠시 뒤 처음부터 다시 시작
     private void gameOver() {
         playing = false;
@@ -366,6 +400,10 @@ public class GameRoom {
             @Override
             public void run() {
                 synchronized (GameRoom.this) {
+                    // 기다리는 3초 사이에 누가 나갔으면 다시 시작하지 않음
+                    if (playerLeft) {
+                        return;
+                    }
                     broadcast(Protocol.GAME_RESET);
                     resetMaze();
                 }
