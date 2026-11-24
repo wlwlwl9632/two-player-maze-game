@@ -31,6 +31,7 @@ public class Protocol {
     // 클라이언트(러너) → 서버
     public static final String MOVE = "MOVE:";                    // MOVE:방향
     // 서버 → 클라이언트 (둘 다)
+    public static final String ROOM = "ROOM:";                    // ROOM:열:행 (전체 지도에서 러너가 있는 방. POS보다 먼저 옴)
     public static final String POS = "POS:";                      // POS:x:y:방향 (러너 위치와 바라보는 방향)
     public static final String HP = "HP:";                        // HP:남은체력
     public static final String GAME_OVER = "GAME_OVER";           // 체력 0

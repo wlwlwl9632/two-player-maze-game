@@ -31,8 +31,10 @@ public class MazeMap {
     private final int startX;
     private final int startY;
     private final String imagePath;
+    private final String name;      // 맵 파일 경로 (방을 구분하는 이름)
 
-    private MazeMap(char[][] tiles, int startX, int startY, String imagePath) {
+    private MazeMap(String name, char[][] tiles, int startX, int startY, String imagePath) {
+        this.name = name;
         this.tiles = tiles;
         this.height = tiles.length;
         this.width = tiles[0].length;
@@ -93,10 +95,8 @@ public class MazeMap {
                 }
             }
         }
-        if (startX < 0) {
-            throw new IOException("시작 위치(S)가 없습니다: " + resourcePath);
-        }
-        return new MazeMap(tiles, startX, startY, imagePath);
+        // 시작 위치(S)는 시작 방에만 있다. 다른 방은 없어도 된다 (getStartX() == -1)
+        return new MazeMap(resourcePath, tiles, startX, startY, imagePath);
     }
 
     // 맵 밖은 벽으로 취급
@@ -129,7 +129,17 @@ public class MazeMap {
         return startY;
     }
 
-    // 배경 그림 경로 (없으면 null)
+    // 맵 파일 경로 (예: "/maps/room_1_2.txt")
+    public String getName() {
+        return name;
+    }
+
+    // 시작 위치(S)가 있는 방인지
+    public boolean hasStart() {
+        return startX >= 0;
+    }
+
+    // 배경 그림 경로 (없으면 null. 그림이 없는 방은 칸 그림을 이어 붙여 그린다)
     public String getImagePath() {
         return imagePath;
     }
