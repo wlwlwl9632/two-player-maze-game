@@ -3,10 +3,13 @@ package maze.client;
 import java.io.DataInputStream;
 import java.io.DataOutputStream;
 import java.io.IOException;
+import java.net.InetSocketAddress;
 import java.net.Socket;
 
 // 서버와의 소켓 연결 및 메시지 전송 담당
 public class NetworkClient {
+
+    private static final int CONNECT_TIMEOUT_MS = 3000;   // 접속 대기 시간
 
     private Socket socket;
 
@@ -26,7 +29,9 @@ public class NetworkClient {
     public boolean connect(String ip_addr, String port_no) {
         try {
             // 서버와 소켓 연결
-            socket = new Socket(ip_addr, Integer.parseInt(port_no));
+            // 없는 IP면 기본으로 20초 넘게 기다리므로 3초까지만 기다린다
+            socket = new Socket();
+            socket.connect(new InetSocketAddress(ip_addr, Integer.parseInt(port_no)), CONNECT_TIMEOUT_MS);
 
             // 입력 스트림
             dis = new DataInputStream(socket.getInputStream());
@@ -42,6 +47,8 @@ public class NetworkClient {
             return true;
         } catch (NumberFormatException | IOException e) {
             e.printStackTrace();
+            // 접속에 실패한 소켓도 닫아 준다 (new Socket()으로 먼저 만들었기 때문)
+            close();
             return false;
         }
     }
