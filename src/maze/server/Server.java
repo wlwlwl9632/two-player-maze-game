@@ -2,7 +2,12 @@ package maze.server;
 
 import java.awt.EventQueue;
 import java.io.IOException;
+import java.net.Inet4Address;
+import java.net.InetAddress;
+import java.net.NetworkInterface;
 import java.net.ServerSocket;
+import java.net.SocketException;
+import java.util.Enumeration;
 
 import javax.swing.JFrame;
 import javax.swing.JPanel;
@@ -62,6 +67,7 @@ public class Server extends JFrame {
             serverSocket = new ServerSocket(Protocol.PORT);
             AppendText("서버가 실행되었습니다.");
             AppendText("Port Number : " + Protocol.PORT);
+            showMyIp();
 
             // 두 플레이어의 역할 및 게임 상태 관리
             GameRoom room = new GameRoom(this);
@@ -70,6 +76,31 @@ public class Server extends JFrame {
         } catch (IOException e) {
             AppendText("서버 실행 오류");
             e.printStackTrace();
+        }
+    }
+
+    // 다른 컴퓨터의 클라이언트가 입력할 이 컴퓨터의 IP 출력
+    // (랜카드 · 와이파이 · 가상 어댑터마다 IP가 따로 있어서 여러 줄이 나올 수 있다)
+    private void showMyIp() {
+        try {
+            Enumeration<NetworkInterface> list = NetworkInterface.getNetworkInterfaces();
+            while (list.hasMoreElements()) {
+                NetworkInterface ni = list.nextElement();
+                // 꺼져 있거나 자기 자신(127.0.0.1)용은 건너뜀
+                if (!ni.isUp() || ni.isLoopback()) {
+                    continue;
+                }
+                Enumeration<InetAddress> addrs = ni.getInetAddresses();
+                while (addrs.hasMoreElements()) {
+                    InetAddress addr = addrs.nextElement();
+                    // IPv4 주소만 (192.168.x.x 같은 형태)
+                    if (addr instanceof Inet4Address) {
+                        AppendText("서버 IP : " + addr.getHostAddress() + "  (" + ni.getDisplayName() + ")");
+                    }
+                }
+            }
+        } catch (SocketException e) {
+            AppendText("IP를 확인할 수 없습니다.");
         }
     }
 

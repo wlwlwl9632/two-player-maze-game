@@ -20,6 +20,7 @@ import javax.swing.JFrame;
 import javax.swing.JLabel;
 import javax.swing.JLayeredPane;
 import javax.swing.JOptionPane;
+import javax.swing.SwingUtilities;
 import javax.swing.Timer;
 
 import maze.common.MazeMap;
@@ -126,12 +127,16 @@ public class ClientView extends JFrame {
                 }
             }
         });
-        // 서버 자동 접속
+        // 입력받은 IP로 서버 접속
         if (network.connect(ip_addr, port_no)) {
             installKeyDispatcher();
         } else {
-            JOptionPane.showMessageDialog(this,"서버에 연결할 수 없습니다.\n서버가 실행 중인지 확인하세요.");
+            JOptionPane.showMessageDialog(this,"서버에 연결할 수 없습니다. (" + ip_addr + ")\n"
+                    + "서버가 실행 중인지, IP가 맞는지 확인하세요.");
             dispose();
+            // 방금 입력한 IP를 넣은 채로 다시 묻기
+            // (생성자 안에서 바로 부르지 않고, 이 창 정리가 끝난 뒤에 실행)
+            SwingUtilities.invokeLater(() -> ClientMain.start(ip_addr));
         }
     }
     // 배경 이미지 변경
