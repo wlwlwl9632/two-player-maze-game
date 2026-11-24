@@ -48,6 +48,10 @@ public class UserService extends Thread {
 
     // 클라이언트에게 메시지 전송
     public synchronized void WriteOne(String msg) {
+        // 이미 나간 플레이어에게는 보내지 않음 (오류 로그가 계속 찍히는 것 방지)
+        if (clientSocket.isClosed()) {
+            return;
+        }
         try {
             dos.writeUTF(msg);
             dos.flush();
@@ -70,54 +74,61 @@ public class UserService extends Thread {
 
     // 클라이언트 메시지 수신
     public void run() {
-        while (true) {
-            try {
+        try {
+            while (true) {
+                // 연결이 끊어지면 readUTF()가 IOException을 던져 반복이 끝난다
                 String msg = dis.readUTF();
-
-                // 이동 요청은 키를 누르는 동안 계속 들어오므로 서버 화면에 찍지 않음
-                if (!msg.startsWith(Protocol.MOVE)) {
-                    server.AppendText(playerName + " : " + msg);
+                try {
+                    handleMessage(msg);
+                } catch (RuntimeException e) {
+                    // 메시지 하나를 처리하다 난 오류 때문에 이 플레이어의 통신 전체가
+                    // 멈추지 않도록, 그 메시지만 버리고 다음 메시지를 계속 받는다
+                    server.AppendText(playerName + " 메시지 처리 오류: " + msg + " (" + e + ")");
+                    e.printStackTrace();
                 }
-
-                // 러너 이동 요청
-                if (msg.startsWith(Protocol.MOVE)) {
-                    String dir = msg.substring(Protocol.MOVE.length())
-                            .trim()
-                            .toUpperCase(Locale.ROOT);
-                    room.handleMove(this, dir);
-                }
-                // 역할 선택 요청인지 확인
-                else if (msg.startsWith(Protocol.ROLE_SELECT)) {
-                    String role = msg.substring(Protocol.ROLE_SELECT.length())
-                            .trim()
-                            .toUpperCase(Locale.ROOT);
-
-                    // 서버에서 역할 선택 검사
-                    room.handleRoleSelection(this, role);
-                } else if (msg.startsWith(Protocol.CHAT)) {
-                    // "CHAT:" 뒤의 내용만 꺼내기
-                    String text = msg.substring(Protocol.CHAT.length());
-
-                    // 역할을 붙여 두 플레이어에게 전달하는 일은 GameRoom이 담당
-                    room.handleChat(this, text);
-                } else {
-                    // 역할 선택 이외의 메시지는 상대방에게 전달
-                    if (peer != null) {
-                        peer.WriteOne(msg);
-                    }
-                }
-            } catch (IOException e) {
-                server.AppendText(playerName + " 연결 종료");
-
-                // 상대 플레이어에게 연결 종료 알림
-                if (peer != null) {
-                    peer.WriteOne(Protocol.OPPONENT_DISCONNECTED);
-                }
-                break;
             }
+        } catch (IOException e) {
+            server.AppendText(playerName + " 연결 종료");
+        } finally {
+            // 어떤 이유로 반복이 끝나도 항상 게임을 멈추고 상대에게 알린 뒤 소켓 정리
+            room.handlePlayerLeft(this);
+            closeConnection();
+        }
+    }
+
+    // 받은 메시지 하나 처리
+    private void handleMessage(String msg) {
+        // 이동 요청은 키를 누르는 동안 계속 들어오므로 서버 화면에 찍지 않음
+        if (!msg.startsWith(Protocol.MOVE)) {
+            server.AppendText(playerName + " : " + msg);
         }
 
-        // 연결 종료 시 소켓 정리
-        closeConnection();
+        // 러너 이동 요청
+        if (msg.startsWith(Protocol.MOVE)) {
+            String dir = msg.substring(Protocol.MOVE.length())
+                    .trim()
+                    .toUpperCase(Locale.ROOT);
+            room.handleMove(this, dir);
+        }
+        // 역할 선택 요청인지 확인
+        else if (msg.startsWith(Protocol.ROLE_SELECT)) {
+            String role = msg.substring(Protocol.ROLE_SELECT.length())
+                    .trim()
+                    .toUpperCase(Locale.ROOT);
+
+            // 서버에서 역할 선택 검사
+            room.handleRoleSelection(this, role);
+        } else if (msg.startsWith(Protocol.CHAT)) {
+            // "CHAT:" 뒤의 내용만 꺼내기
+            String text = msg.substring(Protocol.CHAT.length());
+
+            // 역할을 붙여 두 플레이어에게 전달하는 일은 GameRoom이 담당
+            room.handleChat(this, text);
+        } else {
+            // 역할 선택 이외의 메시지는 상대방에게 전달
+            if (peer != null) {
+                peer.WriteOne(msg);
+            }
+        }
     }
 }
