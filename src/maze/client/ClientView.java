@@ -11,8 +11,6 @@ import java.awt.event.WindowEvent;
 
 import java.io.IOException;
 import java.net.URL;
-import java.util.ArrayList;
-import java.util.List;
 
 import javax.swing.ImageIcon;
 import javax.swing.JButton;
@@ -73,8 +71,6 @@ public class ClientView extends JFrame {
     private RunnerGameScreen runnerScreen;
     // 관찰자 게임 화면 (관찰자일 때만, 게임 화면으로 넘어간 뒤 생성)
     private ObserverGameScreen observerScreen;
-    // 관찰자 화면이 만들어지기 전에 도착한 EXPLORED 칸들 (여러 개라 목록으로 보관)
-    private final List<int[]> pendingExplored = new ArrayList<>();
     // 전체 지도 (방 배치). 처음 필요할 때 읽는다
     private World world;
     // 러너가 있는 방의 전체 지도 좌표 (ROOM. 게임 화면이 만들어지기 전에 와도 보관)
@@ -307,24 +303,22 @@ public class ClientView extends JFrame {
             }
         }
 
-        // 러너 위치 (POS:x:y:방향)
+        // 러너가 다른 방으로 옮김 (ROOM:열:행). 뒤이어 POS가 온다
         else if (msg.startsWith(Protocol.ROOM)) {
-            // 러너가 다른 방으로 옮김 (ROOM:열:행). 뒤이어 EXPLORED, POS가 온다
             String[] data = msg.split(":");
             if (data.length == 3) {
                 roomX = Integer.parseInt(data[1]);
                 roomY = Integer.parseInt(data[2]);
-                MazeMap room = currentRoom();
-                if (room != null) {
-                    if (runnerScreen != null) {
+                if (runnerScreen != null) {
+                    MazeMap room = currentRoom();
+                    if (room != null) {
                         runnerScreen.onRoom(room);
                     }
-                    if (observerScreen != null) {
-                        observerScreen.onRoom(room);
-                    }
                 }
-                // 화면이 아직 없을 때 쌓인 탐색 칸은 이전 방 것이므로 버림
-                pendingExplored.clear();
+                // 관찰자 핸드폰은 방 단위 지도라 방 좌표만 있으면 된다
+                if (observerScreen != null) {
+                    observerScreen.onRoom(roomX, roomY);
+                }
             }
         }
 
@@ -338,25 +332,12 @@ public class ClientView extends JFrame {
                 if (runnerScreen != null) {
                     runnerScreen.onPos(runnerX, runnerY, runnerDir);
                 }
-                if (observerScreen != null) {
-                    observerScreen.onPos(runnerX, runnerY, runnerDir);
-                }
             }
         }
 
-        // 관찰자 지도에 새로 밝혀진 칸 (EXPLORED:x:y, 관찰자만 받음)
+        // 칸 단위 탐색 기록 (EXPLORED:x:y, 관찰자만 받음)
+        // 핸드폰 지도가 방 단위로 바뀌어 지금은 쓰지 않는다 (서버는 그대로 보냄)
         else if (msg.startsWith(Protocol.EXPLORED)) {
-            String[] data = msg.split(":");
-            if (data.length == 3) {
-                int x = Integer.parseInt(data[1]);
-                int y = Integer.parseInt(data[2]);
-                if (observerScreen != null) {
-                    observerScreen.onExplored(x, y);
-                } else {
-                    // 화면이 아직 없으면 보관했다가 화면을 만들 때 반영
-                    pendingExplored.add(new int[] { x, y });
-                }
-            }
         }
 
         // 러너 체력 (HP:n)
@@ -389,11 +370,9 @@ public class ClientView extends JFrame {
             if (runnerScreen != null) {
                 runnerScreen.onReset();
             }
-            // 관찰자 지도를 다시 어둡게 (뒤이어 시작 위치 주변 EXPLORED가 온다)
+            // 관찰자 지도의 가 본 방을 지움 (뒤이어 시작 방 ROOM이 온다)
             if (observerScreen != null) {
                 observerScreen.onReset();
-            } else {
-                pendingExplored.clear();
             }
         }
 
@@ -661,27 +640,16 @@ public class ClientView extends JFrame {
 
     // 관찰자 게임 화면 (지도 + 러너 체력 + 해석의 책 + 채팅)
     private void showObserverScreen() {
-        // 러너가 있는 방 (아직 ROOM을 못 받았으면 시작 방)
-        MazeMap map = currentRoom();
-        if (map == null) {
-            JOptionPane.showMessageDialog(this, "맵을 불러올 수 없습니다.");
-            return;
-        }
-
         // 채팅창을 역할 선택 화면에서 떼어 게임 화면으로 옮김
         layeredPane.remove(chatPanel);
-        observerScreen = new ObserverGameScreen(map, chatPanel);
+        observerScreen = new ObserverGameScreen(chatPanel);
         setContentPane(observerScreen);
         pack();
         setLocationRelativeTo(null);
 
-        // 게임 화면이 만들어지기 전에 받은 탐색 칸 · 위치 · 체력 반영
-        for (int[] cell : pendingExplored) {
-            observerScreen.onExplored(cell[0], cell[1]);
-        }
-        pendingExplored.clear();
-        if (runnerX >= 0) {
-            observerScreen.onPos(runnerX, runnerY, runnerDir);
+        // 게임 화면이 만들어지기 전에 받은 방 · 체력 반영
+        if (roomX >= 0) {
+            observerScreen.onRoom(roomX, roomY);
         }
         observerScreen.onHp(runnerHp);
     }

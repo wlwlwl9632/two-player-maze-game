@@ -11,8 +11,6 @@ import javax.swing.BorderFactory;
 import javax.swing.JPanel;
 import javax.swing.JTextArea;
 
-import maze.common.MazeMap;
-
 // 관찰자 게임 화면
 //
 // ┌──────────── 책상 ────────────┐ ┌─ 러너 체력 ─┐
@@ -45,7 +43,7 @@ public class ObserverGameScreen extends JPanel {
     private final BookView book = new BookView();
     private final HpView hpView = new HpView();
 
-    public ObserverGameScreen(MazeMap map, ChatPanel chatPanel) {
+    public ObserverGameScreen(ChatPanel chatPanel) {
         setLayout(null);
         setPreferredSize(new Dimension(WIDTH, HEIGHT));
         setBackground(Theme.BACKGROUND);
@@ -57,8 +55,8 @@ public class ObserverGameScreen extends JPanel {
 
         // ---- 책상 위 물건들 ----
 
-        // 핸드폰: 러너가 어디쯤 있는지 (지도)
-        mapView = new ObserverMapView(map, PHONE_MAP_W, PHONE_MAP_H);
+        // 핸드폰: 러너가 가 본 방과 지금 있는 방 (방 단위 지도)
+        mapView = new ObserverMapView(PHONE_MAP_W, PHONE_MAP_H);
         desk.addItem(new DeskItem("핸드폰",
                 new Rectangle(28, 236, 84, 124), new Color(0x30343F),
                 "/images/desk/phone.png", makePhoneContent()));
@@ -116,7 +114,7 @@ public class ObserverGameScreen extends JPanel {
         phone.add(center, BorderLayout.CENTER);
 
         JTextArea legend = Theme.makeText(
-                "주황 원 : 러너   ·   검은 칸 : 아직 탐색하지 않은 곳",
+                "주황 : 러너가 지금 있는 방   ·   회색 : 가 본 방",
                 Theme.TEXT_DIM, 11);
         legend.setBorder(BorderFactory.createEmptyBorder(0, 12, 8, 12));
         phone.add(legend, BorderLayout.SOUTH);
@@ -137,24 +135,16 @@ public class ObserverGameScreen extends JPanel {
     // ---------------- 서버 메시지 반영 ----------------
     // 핸드폰을 펼치지 않았을 때도 지도는 계속 갱신된다 (펼치면 최신 상태가 보임)
 
-    // 러너가 다른 방으로 옮김 (ROOM)
-    public void onRoom(MazeMap map) {
-        mapView.setMap(map);
-    }
-
-    public void onExplored(int x, int y) {
-        mapView.reveal(x, y);
-    }
-
-    public void onPos(int x, int y, String dir) {
-        mapView.setRunner(x, y, dir);
+    // 러너가 다른 방으로 옮김 (ROOM:열:행)
+    public void onRoom(int roomX, int roomY) {
+        mapView.visitRoom(roomX, roomY);
     }
 
     public void onHp(int hp) {
         hpView.setHp(hp);
     }
 
-    // GAME_RESET: 지도를 다시 어둡게 (뒤이어 EXPLORED, POS가 다시 온다)
+    // GAME_RESET: 가 본 방을 모두 지움 (뒤이어 시작 방 ROOM이 다시 온다)
     public void onReset() {
         mapView.reset();
     }
