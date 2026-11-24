@@ -47,7 +47,7 @@ public class RunnerGameScreen extends JPanel {
     private static final int MOVE_INTERVAL_MS = 170;
 
     private final NetworkClient network;
-    private final MazeMap map;
+    private MazeMap map;            // 지금 방 (방을 옮기면 onRoom으로 바뀐다)
     private final RunnerMapView mapView;
 
     // 러너가 서 있는 칸 (서버가 보낸 POS)
@@ -144,11 +144,25 @@ public class RunnerGameScreen extends JPanel {
     // ClientView의 키 감시에서 호출. 처리했으면 true (다른 곳으로 키를 넘기지 않음)
     public boolean handleKey(KeyEvent e) {
 
-        // 왼쪽 Ctrl: 조사 · 상호작용
+        // 한국어 키보드는 오른쪽 Ctrl 자리에 '한자' 키가 있는 경우가 많다.
+        // 한자 키는 Ctrl이 아니라 VK_KANJI로 들어오므로 따로 받아서 같은 조사로 처리한다.
+        // 다른 키와 조합해서 쓰는 키가 아니므로 누르는 순간 조사한다 (꾹 누르고 있어도 한 번만)
+        if (e.getKeyCode() == KeyEvent.VK_KANJI) {
+            if (e.getID() == KeyEvent.KEY_PRESSED) {
+                if (!hanjaHeld) {
+                    hanjaHeld = true;
+                    inspect();
+                }
+            } else if (e.getID() == KeyEvent.KEY_RELEASED) {
+                hanjaHeld = false;
+            }
+            return true;
+        }
+
+        // Ctrl (왼쪽 · 오른쪽 모두): 조사 · 상호작용
         // 글자를 입력하지 않는 키라 한/영 상태와 상관없고, 채팅 중에도 쓸 수 있다.
         // 채팅의 Ctrl+C · Ctrl+V 와 겹치지 않도록 'Ctrl만 눌렀다 뗐을 때'만 조사한다.
-        if (e.getKeyCode() == KeyEvent.VK_CONTROL
-                && e.getKeyLocation() == KeyEvent.KEY_LOCATION_LEFT) {
+        if (e.getKeyCode() == KeyEvent.VK_CONTROL) {
             if (e.getID() == KeyEvent.KEY_PRESSED) {
                 if (!ctrlHeld) {
                     ctrlHeld = true;
@@ -187,11 +201,14 @@ public class RunnerGameScreen extends JPanel {
     public void releaseKeys() {
         heldDirs.clear();
         ctrlHeld = false;   // Alt+Tab 등으로 창을 떠날 때 조사가 실행되지 않게
+        hanjaHeld = false;
     }
 
-    // 왼쪽 Ctrl을 누르고 있는지, 그동안 다른 키를 누르지 않았는지
+    // Ctrl을 누르고 있는지, 그동안 다른 키를 누르지 않았는지
     private boolean ctrlHeld = false;
     private boolean ctrlAlone = false;
+    // 한자 키(오른쪽 Ctrl 자리)를 누르고 있는지
+    private boolean hanjaHeld = false;
 
     private void sendHeldMove() {
         if (heldDirs.isEmpty() || controlsLocked) {
@@ -217,13 +234,19 @@ public class RunnerGameScreen extends JPanel {
 
     // ---------------- 서버 메시지 반영 ----------------
 
+    // 다른 방으로 옮김 (ROOM)
+    public void onRoom(MazeMap newMap) {
+        this.map = newMap;
+        mapView.setMap(newMap);
+    }
+
     public void onPos(int x, int y, String dir) {
         runnerX = x;
         runnerY = y;
         mapView.setRunner(x, y, dir);
     }
 
-    // ---------------- 조사 (왼쪽 Ctrl) ----------------
+    // ---------------- 조사 (Ctrl) ----------------
 
     // 지금 서 있는 칸을 조사
     // 조사 결과는 러너 화면에만 보인다. 관찰자에게는 채팅으로 설명해야 한다
@@ -266,9 +289,25 @@ public class RunnerGameScreen extends JPanel {
         mapView.setOverlay("게임 오버", "잠시 후 처음부터 다시 시작합니다.", new Color(0xFF5A5A));
     }
 
+    // 처음부터 다시 시작: 찾은 단서와 상호작용 기록도 모두 지운다
     public void onReset() {
         controlsLocked = false;
         mapView.setOverlay(null, null, null);
+        clearFindings();
+    }
+
+    private void clearFindings() {
+        foundClues.clear();
+        clueList.removeAll();
+        clueList.add(clueEmpty);
+        clueList.revalidate();
+        clueList.repaint();
+
+        interactions.clear();
+        interactionList.removeAll();
+        interactionList.add(interactionEmpty);
+        interactionList.revalidate();
+        interactionList.repaint();
     }
 
     public void onClear() {

@@ -39,11 +39,13 @@ public class RunnerMapView extends JComponent {
     private static final int SHAKE_MS = 260;      // 장애물에 부딪혔을 때 흔들림
     private static final int FLASH_MS = 320;      // 장애물에 부딪혔을 때 붉은 번쩍임
 
-    private final MazeMap map;
+    private MazeMap map;                          // 지금 방 (방을 옮기면 setMap으로 바뀐다)
     private final RunnerSprites sprites = RunnerSprites.get();
-    private final double cellW;
+    private double cellW;
     private final double cellH = CELL_H;
     private BufferedImage scaledMap;              // 화면 크기에 맞게 미리 줄여 둔 맵 그림
+    // 방마다 줄여 둔 그림 (갔던 방에 다시 들어갈 때 다시 줄이지 않도록)
+    private final java.util.Map<String, BufferedImage> scaledCache = new java.util.HashMap<>();
 
     // 러너 상태
     private boolean placed = false;
@@ -64,27 +66,40 @@ public class RunnerMapView extends JComponent {
     private final Timer frameTimer;
 
     public RunnerMapView(MazeMap map) {
-        this.map = map;
         setPreferredSize(new Dimension(VIEW_W, VIEW_H));
         setOpaque(true);
-
-        BufferedImage img = Theme.loadImage(map.getImagePath());
-        if (img != null) {
-            // 그림의 칸 비율 그대로 (예: 128x110 이면 가로가 조금 더 넓은 칸)
-            double srcCellW = (double) img.getWidth() / map.getWidth();
-            double srcCellH = (double) img.getHeight() / map.getHeight();
-            cellW = srcCellW * (cellH / srcCellH);
-            scaledMap = scale(img,
-                    (int) Math.round(cellW * map.getWidth()),
-                    (int) Math.round(cellH * map.getHeight()));
-        } else {
-            cellW = cellH;
-            scaledMap = null;   // 그림이 없으면 칸을 색으로 그린다
-        }
+        setMap(map);
 
         // 화면 갱신 (약 60fps)
         frameTimer = new Timer(16, e -> repaint());
         frameTimer.start();
+    }
+
+    // 방을 옮김 (ROOM). 뒤이어 오는 POS로 러너가 새 방에 바로 놓인다
+    public void setMap(MazeMap newMap) {
+        this.map = newMap;
+        // 그림이 없는 방은 칸 그림을 이어 붙여 만든 그림 (RoomImages)
+        BufferedImage img = RoomImages.get(newMap);
+        if (img != null) {
+            // 그림의 칸 비율 그대로 (예: 128x110 이면 가로가 조금 더 넓은 칸)
+            double srcCellW = (double) img.getWidth() / newMap.getWidth();
+            double srcCellH = (double) img.getHeight() / newMap.getHeight();
+            cellW = srcCellW * (cellH / srcCellH);
+            scaledMap = scaledCache.get(newMap.getName());
+            if (scaledMap == null) {
+                scaledMap = scale(img,
+                        (int) Math.round(cellW * newMap.getWidth()),
+                        (int) Math.round(cellH * newMap.getHeight()));
+                scaledCache.put(newMap.getName(), scaledMap);
+            }
+        } else {
+            cellW = cellH;
+            scaledMap = null;   // 그림이 없으면 칸을 색으로 그린다
+        }
+        // 다른 방이므로 걷던 애니메이션은 버리고, 다음 POS에서 바로 놓는다
+        pending.clear();
+        stepping = false;
+        placed = false;
     }
 
     // ---------------- 서버 메시지 반영 ----------------
