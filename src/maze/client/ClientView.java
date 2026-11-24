@@ -24,6 +24,7 @@ import javax.swing.Timer;
 
 import maze.common.MazeMap;
 import maze.common.Protocol;
+import maze.common.World;
 
 // 클라이언트 화면 및 역할 선택 처리
 public class ClientView extends JFrame {
@@ -73,6 +74,11 @@ public class ClientView extends JFrame {
     private ObserverGameScreen observerScreen;
     // 관찰자 화면이 만들어지기 전에 도착한 EXPLORED 칸들 (여러 개라 목록으로 보관)
     private final List<int[]> pendingExplored = new ArrayList<>();
+    // 전체 지도 (방 배치). 처음 필요할 때 읽는다
+    private World world;
+    // 러너가 있는 방의 전체 지도 좌표 (ROOM. 게임 화면이 만들어지기 전에 와도 보관)
+    private int roomX = -1;
+    private int roomY = -1;
     // 게임 화면이 만들어지기 전에 도착한 위치 · 체력을 보관
     private int runnerX = -1;
     private int runnerY = -1;
@@ -293,6 +299,27 @@ public class ClientView extends JFrame {
                 String text = data[2];
                 // 서버가 붙여 준 역할이 내 역할과 같으면 내가 보낸 메시지
                 chatPanel.appendChat(senderRole, senderRole.equals(getMyRole()), text);
+            }
+        }
+
+        // 러너 위치 (POS:x:y:방향)
+        else if (msg.startsWith(Protocol.ROOM)) {
+            // 러너가 다른 방으로 옮김 (ROOM:열:행). 뒤이어 EXPLORED, POS가 온다
+            String[] data = msg.split(":");
+            if (data.length == 3) {
+                roomX = Integer.parseInt(data[1]);
+                roomY = Integer.parseInt(data[2]);
+                MazeMap room = currentRoom();
+                if (room != null) {
+                    if (runnerScreen != null) {
+                        runnerScreen.onRoom(room);
+                    }
+                    if (observerScreen != null) {
+                        observerScreen.onRoom(room);
+                    }
+                }
+                // 화면이 아직 없을 때 쌓인 탐색 칸은 이전 방 것이므로 버림
+                pendingExplored.clear();
             }
         }
 
@@ -560,10 +587,9 @@ public class ClientView extends JFrame {
             Thread preload = new Thread(() -> {
                 RunnerSprites.get();
                 Theme.loadImage("/images/hp.png");
-                try {
-                    Theme.loadImage(MazeMap.load(Protocol.FIRST_MAP).getImagePath());
-                } catch (IOException e) {
-                    // 실제 화면을 만들 때 다시 시도하고 오류를 알림
+                MazeMap start = currentRoom();
+                if (start != null) {
+                    RoomImages.get(start);
                 }
             }, "image-preload");
             preload.setDaemon(true);
@@ -596,8 +622,8 @@ public class ClientView extends JFrame {
         chatPanel.appendSystem("게임이 시작되었습니다. 내 역할: "
                 + (getMyRole().equals(Protocol.RUNNER) ? "러너" : "관찰자"));
         if (getMyRole().equals(Protocol.RUNNER) && runnerScreen != null) {
-            // 방향키와 왼쪽 Ctrl은 채팅 입력 중에도 동작한다
-            chatPanel.appendSystem("방향키: 이동  ·  왼쪽 Ctrl: 조사 / 상호작용");
+            // 방향키와 Ctrl은 채팅 입력 중에도 동작한다
+            chatPanel.appendSystem("방향키: 이동  ·  Ctrl: 조사 / 상호작용");
         }
         if (getMyRole().equals(Protocol.OBSERVER) && observerScreen != null) {
             chatPanel.appendSystem("책상 위 물건을 클릭해 보세요. 핸드폰: 러너 위치  ·  해석의 책: 힌트 풀기");
@@ -605,14 +631,35 @@ public class ClientView extends JFrame {
         chatPanel.focusInput();
     }
 
+    // 전체 지도 (처음 부를 때 읽음). 화면 스레드와 이미지 미리 읽기 스레드가 함께 부르므로 synchronized
+    private synchronized World getWorld() {
+        if (world == null) {
+            try {
+                world = World.load();
+            } catch (IOException e) {
+                e.printStackTrace();
+                return null;
+            }
+        }
+        return world;
+    }
+
+    // 러너가 지금 있는 방 (ROOM을 아직 못 받았으면 시작 방). 읽을 수 없으면 null
+    private MazeMap currentRoom() {
+        World w = getWorld();
+        if (w == null) {
+            return null;
+        }
+        MazeMap room = (roomX >= 0) ? w.getRoom(roomX, roomY) : null;
+        return (room != null) ? room : w.getStartRoom();
+    }
+
     // 관찰자 게임 화면 (지도 + 러너 체력 + 해석의 책 + 채팅)
     private void showObserverScreen() {
-        MazeMap map;
-        try {
-            map = MazeMap.load(Protocol.FIRST_MAP);
-        } catch (IOException e) {
-            e.printStackTrace();
-            JOptionPane.showMessageDialog(this, "맵을 불러올 수 없습니다.\n" + e.getMessage());
+        // 러너가 있는 방 (아직 ROOM을 못 받았으면 시작 방)
+        MazeMap map = currentRoom();
+        if (map == null) {
+            JOptionPane.showMessageDialog(this, "맵을 불러올 수 없습니다.");
             return;
         }
 
@@ -636,12 +683,10 @@ public class ClientView extends JFrame {
 
     // 러너 게임 화면 (미로 + 체력 + 목표 + 단서 + 채팅 + 상호작용)
     private void showRunnerScreen() {
-        MazeMap map;
-        try {
-            map = MazeMap.load(Protocol.FIRST_MAP);
-        } catch (IOException e) {
-            e.printStackTrace();
-            JOptionPane.showMessageDialog(this, "맵을 불러올 수 없습니다.\n" + e.getMessage());
+        // 러너가 있는 방 (아직 ROOM을 못 받았으면 시작 방)
+        MazeMap map = currentRoom();
+        if (map == null) {
+            JOptionPane.showMessageDialog(this, "맵을 불러올 수 없습니다.");
             return;
         }
 

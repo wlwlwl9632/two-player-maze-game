@@ -137,6 +137,11 @@ public class ObserverGameScreen extends JPanel {
     // ---------------- 서버 메시지 반영 ----------------
     // 핸드폰을 펼치지 않았을 때도 지도는 계속 갱신된다 (펼치면 최신 상태가 보임)
 
+    // 러너가 다른 방으로 옮김 (ROOM)
+    public void onRoom(MazeMap map) {
+        mapView.setMap(map);
+    }
+
     public void onExplored(int x, int y) {
         mapView.reveal(x, y);
     }

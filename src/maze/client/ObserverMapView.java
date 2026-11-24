@@ -28,9 +28,11 @@ public class ObserverMapView extends JPanel {
     private static final Color UNKNOWN = new Color(0x0B0D14);     // 아직 탐색하지 않은 칸
     private static final Color GRID = new Color(0x262A3A);        // 칸 경계선
 
-    private final MazeMap map;
-    private final int cols;     // 가로 칸 수
-    private final int rows;     // 세로 칸 수
+    private MazeMap map;        // 러너가 있는 방 (방을 옮기면 setMap으로 바뀐다)
+    private int cols;           // 가로 칸 수
+    private int rows;           // 세로 칸 수
+    private final int viewW;    // 이 지도가 배치될 크기
+    private final int viewH;
 
     // 지도를 그릴 위치와 크기 (생성자에서 한 번 계산)
     private int mapX;
@@ -40,7 +42,7 @@ public class ObserverMapView extends JPanel {
     private Image mapImage;     // 지도 크기에 맞게 미리 줄여 둔 맵 그림 (없으면 null)
 
     // 밝혀진 칸 (explored[y][x], 서버 · MazeMap과 같은 순서)
-    private final boolean[][] explored;
+    private boolean[][] explored;
 
     // 러너 위치
     private boolean placed = false;
@@ -50,16 +52,25 @@ public class ObserverMapView extends JPanel {
 
     // viewW, viewH : 이 지도가 배치될 크기 (그 크기에 맞춰 지도를 그린다)
     public ObserverMapView(MazeMap map, int viewW, int viewH) {
+        this.viewW = viewW;
+        this.viewH = viewH;
+        setPreferredSize(new Dimension(viewW, viewH));
+        setBackground(Color.BLACK);
+        setMap(map);
+    }
+
+    // 러너가 다른 방으로 옮김 (ROOM): 그 방 지도로 바꾸고 다시 어둡게 한다
+    // (뒤이어 서버가 그 방에서 밝혀 둔 칸(EXPLORED)과 위치(POS)를 다시 보낸다)
+    public void setMap(MazeMap map) {
         this.map = map;
         this.cols = map.getWidth();
         this.rows = map.getHeight();
         this.explored = new boolean[rows][cols];
-
-        setPreferredSize(new Dimension(viewW, viewH));
-        setBackground(Color.BLACK);
+        this.placed = false;
 
         // 지도 크기: 그림의 가로세로 비율을 지키면서 화면 안에 들어가게
-        BufferedImage img = Theme.loadImage(map.getImagePath());
+        // 그림이 없는 방은 칸 그림을 이어 붙여 만든 그림 (RoomImages)
+        BufferedImage img = RoomImages.get(map);
         int imgW = (img != null) ? img.getWidth() : cols;
         int imgH = (img != null) ? img.getHeight() : rows;
 
@@ -80,7 +91,10 @@ public class ObserverMapView extends JPanel {
         // ImageIcon으로 감싸면 줄이는 작업이 끝날 때까지 기다려 준다 (ClientView 배경과 같은 방식)
         if (img != null) {
             mapImage = new ImageIcon(img.getScaledInstance(mapW, mapH, Image.SCALE_SMOOTH)).getImage();
+        } else {
+            mapImage = null;
         }
+        repaint();
     }
 
     // ---------------- 서버 메시지 반영 ----------------

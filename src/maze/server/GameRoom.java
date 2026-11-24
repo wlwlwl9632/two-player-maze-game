@@ -1,11 +1,16 @@
 package maze.server;
 
 import java.io.IOException;
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
 import java.util.Timer;
 import java.util.TimerTask;
 
 import maze.common.MazeMap;
 import maze.common.Protocol;
+import maze.common.World;
 
 // 두 플레이어의 역할 선택 및 게임 상태 관리
 public class GameRoom {
@@ -24,13 +29,18 @@ public class GameRoom {
     private boolean gameStarted = false;
 
     // ---- 미로 상태 (판정은 서버가 한다) ----
-    private MazeMap map;
+    private World world;            // 전체 지도 (방 배치)
+    private MazeMap map;            // 러너가 지금 있는 방
+    private int roomX;              // 지금 방의 전체 지도 좌표 (열)
+    private int roomY;              // 지금 방의 전체 지도 좌표 (행)
     private int runnerX;
     private int runnerY;
     private String runnerDir = Protocol.DOWN;
     private int hp = Protocol.MAX_HP;
-    // 관찰자 지도에 밝혀진 칸 (explored[y][x], MazeMap의 tiles와 같은 순서)
+    // 관찰자 지도에 밝혀진 칸 (explored[y][x], MazeMap의 tiles와 같은 순서). 지금 방 것
     private boolean[][] explored;
+    // 방마다의 탐색 기록 ("열,행" → explored). 갔던 방에 다시 들어가면 밝혀 둔 칸이 그대로 보인다
+    private final Map<String, boolean[][]> exploredByRoom = new HashMap<>();
     // 이동을 받는 중인지 (게임 오버 · 탈출 후에는 false)
     private boolean playing = false;
     // 게임 오버 후 다시 시작 예약용
@@ -39,8 +49,10 @@ public class GameRoom {
     public GameRoom(Server server) {
         this.server = server;
         try {
-            map = MazeMap.load(Protocol.FIRST_MAP);
-            server.AppendText("맵 불러옴: " + Protocol.FIRST_MAP
+            world = World.load();
+            map = world.getStartRoom();
+            server.AppendText("전체 지도 불러옴. 시작 방 (" + world.getStartRoomX() + ","
+                    + world.getStartRoomY() + "): " + map.getName()
                     + " (" + map.getWidth() + "x" + map.getHeight() + ")");
         } catch (IOException e) {
             server.AppendText("맵 불러오기 실패: " + e.getMessage());
@@ -134,16 +146,21 @@ public class GameRoom {
 
     // 러너를 시작 위치로, 체력을 가득 채워 두 플레이어에게 알림
     private synchronized void resetMaze() {
-        if (map == null) {
+        if (world == null) {
             return;
         }
+        roomX = world.getStartRoomX();
+        roomY = world.getStartRoomY();
+        map = world.getStartRoom();
         runnerX = map.getStartX();
         runnerY = map.getStartY();
         runnerDir = Protocol.UP;
         hp = Protocol.MAX_HP;
         playing = true;
-        // 탐색 기록을 새로 만들고 시작 위치 주변부터 밝힘 (POS보다 먼저)
-        explored = new boolean[map.getHeight()][map.getWidth()];
+        // 탐색 기록을 모두 지우고 시작 방부터 (ROOM → EXPLORED → POS 순서)
+        exploredByRoom.clear();
+        explored = exploredFor(roomX, roomY);
+        broadcast(Protocol.ROOM + roomX + ":" + roomY);
         revealAround(runnerX, runnerY);
         broadcast(Protocol.POS + runnerX + ":" + runnerY + ":" + runnerDir);
         broadcast(Protocol.HP + hp);
@@ -169,6 +186,14 @@ public class GameRoom {
             case Protocol.RIGHT: nx++; break;
             default:
                 return; // 알 수 없는 방향
+        }
+
+        // 방 밖으로 나가는 이동: 이웃 방이 있으면 그 방으로 들어감
+        if (nx < 0 || ny < 0 || nx >= map.getWidth() || ny >= map.getHeight()) {
+            if (enterNeighborRoom(dir, nx, ny)) {
+                return;
+            }
+            // 이웃 방이 없으면 벽처럼 막힘 (아래 벽 처리로)
         }
 
         char tile = map.getTile(nx, ny);
@@ -206,6 +231,121 @@ public class GameRoom {
             playing = false;
             server.AppendText("러너가 출구에 도착했습니다!");
             broadcast(Protocol.CLEAR);
+        }
+    }
+
+    // 방 가장자리에서 맵 밖으로 나가려 할 때, 그 방향의 이웃 방으로 옮긴다
+    // (nx, ny) : 지금 방 기준으로 나가려는 칸 (맵 밖 좌표)
+    // 옮겼으면 true, 이웃 방이 없거나 도착 칸이 막혀 있으면 false
+    private boolean enterNeighborRoom(String dir, int nx, int ny) {
+        int nextRoomX = roomX;
+        int nextRoomY = roomY;
+        switch (dir) {
+            case Protocol.UP:    nextRoomY--; break;
+            case Protocol.DOWN:  nextRoomY++; break;
+            case Protocol.LEFT:  nextRoomX--; break;
+            case Protocol.RIGHT: nextRoomX++; break;
+            default: return false;
+        }
+        MazeMap next = world.getRoom(nextRoomX, nextRoomY);
+        if (next == null) {
+            return false;   // 벽이거나 아직 만들지 않은 방
+        }
+
+        // 도착 칸: 이웃 방의 반대편 가장자리에 있는 통로 칸
+        // 두 방의 크기가 달라 통로 위치가 다를 수 있으므로 좌표가 아니라 '몇 번째 통로 칸인지'로 맞춘다
+        // 예) 세로 방(8x14) 오른쪽 6 · 7번 줄 통로 → 가로 방(14x8) 왼쪽 3 · 4번 줄 통로
+        //     나간 칸이 첫 번째 통로 칸이면 도착도 첫 번째, 두 번째면 두 번째
+        String opposite = oppositeOf(dir);
+        List<int[]> from = edgeCells(map, dir);
+        List<int[]> to = edgeCells(next, opposite);
+        if (to.isEmpty()) {
+            return false;   // 이웃 방의 그쪽 가장자리에 통로가 없음
+        }
+        int index = 0;
+        for (int i = 0; i < from.size(); i++) {
+            if (from.get(i)[0] == runnerX && from.get(i)[1] == runnerY) {
+                index = i;
+            }
+        }
+        int[] arrive = to.get(Math.min(index, to.size() - 1));
+        int ax = arrive[0];
+        int ay = arrive[1];
+
+        // 지금 방의 탐색 기록은 exploredByRoom에 남아 있으므로 그대로 두고 방을 바꾼다
+        roomX = nextRoomX;
+        roomY = nextRoomY;
+        map = next;
+        runnerX = ax;
+        runnerY = ay;
+        runnerDir = dir;
+        explored = exploredFor(roomX, roomY);
+        server.AppendText("러너가 방 (" + roomX + "," + roomY + ")로 이동: " + map.getName());
+
+        // ROOM → (관찰자에게) 이 방에서 이미 밝혀 둔 칸 → 새로 밝혀진 칸 → POS
+        broadcast(Protocol.ROOM + roomX + ":" + roomY);
+        resendExplored();
+        revealAround(runnerX, runnerY);
+        broadcast(Protocol.POS + runnerX + ":" + runnerY + ":" + runnerDir);
+        return true;
+    }
+
+    // 방 가장자리(side 쪽)의 걸을 수 있는 칸 목록. 위 · 아래는 왼쪽부터, 왼쪽 · 오른쪽은 위부터
+    private static List<int[]> edgeCells(MazeMap m, String side) {
+        List<int[]> cells = new ArrayList<>();
+        int w = m.getWidth();
+        int h = m.getHeight();
+        if (side.equals(Protocol.UP) || side.equals(Protocol.DOWN)) {
+            int y = side.equals(Protocol.UP) ? 0 : h - 1;
+            for (int x = 0; x < w; x++) {
+                if (m.isWalkable(x, y)) {
+                    cells.add(new int[] { x, y });
+                }
+            }
+        } else {
+            int x = side.equals(Protocol.LEFT) ? 0 : w - 1;
+            for (int y = 0; y < h; y++) {
+                if (m.isWalkable(x, y)) {
+                    cells.add(new int[] { x, y });
+                }
+            }
+        }
+        return cells;
+    }
+
+    private static String oppositeOf(String dir) {
+        switch (dir) {
+            case Protocol.UP:    return Protocol.DOWN;
+            case Protocol.DOWN:  return Protocol.UP;
+            case Protocol.LEFT:  return Protocol.RIGHT;
+            default:             return Protocol.LEFT;
+        }
+    }
+
+    // 방의 탐색 기록 (처음 들어가는 방이면 새로 만든다)
+    private boolean[][] exploredFor(int rx, int ry) {
+        String key = rx + "," + ry;
+        boolean[][] e = exploredByRoom.get(key);
+        if (e == null) {
+            MazeMap room = world.getRoom(rx, ry);
+            e = new boolean[room.getHeight()][room.getWidth()];
+            exploredByRoom.put(key, e);
+        }
+        return e;
+    }
+
+    // 다시 들어온 방: 관찰자 지도는 방을 바꿀 때 지워지므로, 밝혀 둔 칸을 다시 보낸다
+    private void resendExplored() {
+        UserService observer = getObserver();
+        if (observer == null) {
+            return;
+        }
+        for (int y = 0; y < explored.length; y++) {
+            for (int x = 0; x < explored[y].length; x++) {
+                if (explored[y][x]) {
+                    observer.WriteOne(Protocol.EXPLORED + x + ":" + y);
+                }
+            }
         }
     }
 
