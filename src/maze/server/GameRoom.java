@@ -472,8 +472,18 @@ public class GameRoom {
         if (x < 0 || y < 0 || x >= map.getWidth() || y >= map.getHeight()) {
             return;
         }
-        if (map.getTile(x, y) == c) {
+        char now = map.getTile(x, y);
+        if (now == c) {
             return;     // 이미 그 글자면 보낼 필요 없음
+        }
+        // 벽 · 통로는 러너 배경 그림이 안 바뀌므로 바꾸지 않는다 (판정과 그림이 어긋남)
+        // ':'는 메시지를 나누는 글자라 칸 글자로 쓸 수 없다
+        // → 기믹을 잘못 짰을 때 조용히 어긋나지 않고 서버 창에서 바로 알 수 있게 거부 + 기록
+        if (now == MazeMap.WALL || now == MazeMap.PASSAGE
+                || c == MazeMap.WALL || c == MazeMap.PASSAGE || c == ':') {
+            server.AppendText("칸 바꾸기 거부 (" + x + "," + y + ") '" + now + "' → '" + c
+                    + "': 벽 · 통로는 바꿀 수 없음 (" + map.getName() + ")");
+            return;
         }
         map.setTile(x, y, c);
         broadcast(Protocol.TILE + x + ":" + y + ":" + c);
