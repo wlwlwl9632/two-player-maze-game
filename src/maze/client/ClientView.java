@@ -414,6 +414,16 @@ public class ClientView extends JFrame {
         // 지금 방의 기믹 성공 · 실패 (둘 다 받음)
         else if (msg.equals(Protocol.GIMMICK_CLEAR)) {
             chatPanel.appendSystem("기믹을 풀었습니다!");
+            if (runnerScreen != null) {
+                runnerScreen.onGimmickClear();
+            }
+        }
+
+        // 기억 가시방: n초 동안 방 전체 공개 (PREVIEW:n, 러너만 받음)
+        else if (msg.startsWith(Protocol.PREVIEW)) {
+            if (runnerScreen != null) {
+                runnerScreen.onPreview(Integer.parseInt(msg.substring(Protocol.PREVIEW.length())));
+            }
         }
         else if (msg.equals(Protocol.GIMMICK_FAIL)) {
             chatPanel.appendSystem("기믹에 실패했습니다.");

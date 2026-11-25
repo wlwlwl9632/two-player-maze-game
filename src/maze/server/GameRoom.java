@@ -436,6 +436,24 @@ public class GameRoom {
         }
     }
 
+    // 기믹 전용 메시지 보내기 (예: PREVIEW). 공통 메시지로 안 되는 것만 쓴다
+    synchronized void sendToRunner(Gimmick from, String msg) {
+        if (!isActive(from)) {
+            return;
+        }
+        UserService runner = getRunner();
+        if (runner != null) {
+            runner.WriteOne(msg);
+        }
+    }
+
+    synchronized void broadcastFrom(Gimmick from, String msg) {
+        if (!isActive(from)) {
+            return;
+        }
+        broadcast(msg);
+    }
+
     // 지금 방의 기믹을 풀었음 (한 번만 알림)
     synchronized void clearGimmick(Gimmick from) {
         if (!isActive(from) || from.isCleared()) {

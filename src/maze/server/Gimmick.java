@@ -36,6 +36,26 @@ public abstract class Gimmick {
         room.sendClue(this, name, text);
     }
 
+    // 기믹 전용 메시지를 러너에게만 / 둘 다에게 (Protocol에 상수를 만들어 쓴다. 예: PREVIEW)
+    protected void sendToRunner(String msg) {
+        room.sendToRunner(this, msg);
+    }
+
+    protected void broadcast(String msg) {
+        room.broadcastFrom(this, msg);
+    }
+
+    // 이 방의 닫힌 문(D)을 모두 바닥으로 (기믹을 풀었을 때 흔히 쓰는 보상)
+    protected void openAllDoors() {
+        for (int y = 0; y < map.getHeight(); y++) {
+            for (int x = 0; x < map.getWidth(); x++) {
+                if (map.getTile(x, y) == MazeMap.DOOR) {
+                    changeTile(x, y, MazeMap.FLOOR);
+                }
+            }
+        }
+    }
+
     // 이 기믹을 풀었음 (두 번 불러도 알림은 한 번)
     protected void clear() {
         room.clearGimmick(this);
@@ -97,6 +117,8 @@ public abstract class Gimmick {
         switch (name) {
             case "test":
                 return new TestGimmick(room, map);
+            case "spike_memory":
+                return new SpikeMemoryGimmick(room, map);
             default:
                 return null;
         }

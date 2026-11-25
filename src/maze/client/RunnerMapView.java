@@ -36,6 +36,7 @@ public class RunnerMapView extends JComponent {
 
     private static final int STEP_MS = 160;       // 한 칸 이동 애니메이션 시간
     private static final double LIGHT_RADIUS = 3.4; // 밝은 영역 반지름 (칸 수)
+    private static final double DARK_ROOM_RADIUS = 1.3; // 기억 가시방: 공개가 끝난 뒤 밝은 영역 (칸 수)
     private static final int SHAKE_MS = 260;      // 장애물에 부딪혔을 때 흔들림
     private static final int FLASH_MS = 320;      // 장애물에 부딪혔을 때 붉은 번쩍임
 
@@ -62,6 +63,11 @@ public class RunnerMapView extends JComponent {
     private String overlayTitle = null;
     private String overlaySub = null;
     private Color overlayColor = Theme.GOLD;
+
+    // 기억 가시방 (PREVIEW): previewUntil 전까지 방 전체를 한 화면에 보여 주고,
+    // 그 뒤에는 darkRoom이면 시야를 아주 좁게. 방을 옮기거나(setMap) 기믹을 풀면(endDarkRoom) 원래대로
+    private long previewUntil = 0;
+    private boolean darkRoom = false;
 
     private final Timer frameTimer;
 
@@ -96,6 +102,9 @@ public class RunnerMapView extends JComponent {
             cellW = cellH;
             scaledMap = null;   // 그림이 없으면 칸을 색으로 그린다
         }
+        // 다른 방이므로 기억 가시방 효과도 끝 (그 방의 기믹이 필요하면 PREVIEW를 다시 보낸다)
+        previewUntil = 0;
+        darkRoom = false;
         // 다른 방이므로 걷던 애니메이션은 버리고, 다음 POS에서 바로 놓는다
         pending.clear();
         stepping = false;
@@ -149,6 +158,18 @@ public class RunnerMapView extends JComponent {
         toY = y;
         stepStart = System.currentTimeMillis();
         stepping = true;
+    }
+
+    // 기억 가시방: seconds초 동안 방 전체를 보여 주고, 그 뒤 이 방에서는 아주 어둡게 (PREVIEW)
+    public void startPreview(int seconds) {
+        previewUntil = System.currentTimeMillis() + seconds * 1000L;
+        darkRoom = true;
+    }
+
+    // 기믹을 풀었음: 시야를 원래대로 (GIMMICK_CLEAR)
+    public void endDarkRoom() {
+        previewUntil = 0;
+        darkRoom = false;
     }
 
     // 장애물에 부딪힘
@@ -223,8 +244,17 @@ public class RunnerMapView extends JComponent {
             shake = Math.sin((now - hitTime) / 18.0) * 5 * k;
         }
 
+        // 기억 가시방 공개 중: 카메라 대신 방 전체가 한 화면에 들어오게 줄여서 그린다
+        boolean previewing = now < previewUntil;
+
         AffineTransform base = g2.getTransform();
-        g2.translate(-camX + shake, -camY);
+        if (previewing) {
+            double scale = Math.min(w / mapW, h / mapH);
+            g2.translate((w - mapW * scale) / 2, (h - mapH * scale) / 2);
+            g2.scale(scale, scale);
+        } else {
+            g2.translate(-camX + shake, -camY);
+        }
 
         // 맵
         if (scaledMap != null) {
@@ -241,24 +271,31 @@ public class RunnerMapView extends JComponent {
 
         g2.setTransform(base);
 
-        // 어둠: 러너 둘레만 밝게
-        float sx = (float) (px - camX + shake);
-        float sy = (float) (py - camY);
-        float radius = (float) (cellH * LIGHT_RADIUS);
-        g2.setPaint(new RadialGradientPaint(sx, sy, radius,
-                new float[] { 0f, 0.35f, 0.75f, 1f },
-                new Color[] {
-                        new Color(0, 0, 0, 0),
-                        new Color(0, 0, 0, 40),
-                        new Color(0, 0, 0, 200),
-                        new Color(0, 0, 0, 238) }));
-        g2.fillRect(0, 0, w, h);
+        if (previewing) {
+            // 공개 중에는 어둠 없이, 남은 초를 위에 크게
+            drawPreviewCountdown(g2, w, now);
+        } else {
+            // 어둠: 러너 둘레만 밝게 (기억 가시방에서는 아주 좁게)
+            float sx = (float) (px - camX + shake);
+            float sy = (float) (py - camY);
+            float radius = (float) (cellH * (darkRoom ? DARK_ROOM_RADIUS : LIGHT_RADIUS));
+            // 기억 가시방은 밝은 영역 밖을 완전히 검게 (조금이라도 비치면 가시가 보여 기억할 필요가 없어짐)
+            int edgeAlpha = darkRoom ? 255 : 238;
+            g2.setPaint(new RadialGradientPaint(sx, sy, radius,
+                    new float[] { 0f, 0.35f, 0.75f, 1f },
+                    new Color[] {
+                            new Color(0, 0, 0, 0),
+                            new Color(0, 0, 0, 40),
+                            new Color(0, 0, 0, darkRoom ? 235 : 200),
+                            new Color(0, 0, 0, edgeAlpha) }));
+            g2.fillRect(0, 0, w, h);
 
-        // 따뜻한 빛
-        g2.setPaint(new RadialGradientPaint(sx, sy, (float) (cellH * 2.2),
-                new float[] { 0f, 1f },
-                new Color[] { new Color(255, 170, 90, 38), new Color(255, 170, 90, 0) }));
-        g2.fillRect(0, 0, w, h);
+            // 따뜻한 빛
+            g2.setPaint(new RadialGradientPaint(sx, sy, (float) (cellH * 2.2),
+                    new float[] { 0f, 1f },
+                    new Color[] { new Color(255, 170, 90, 38), new Color(255, 170, 90, 0) }));
+            g2.fillRect(0, 0, w, h);
+        }
 
         // 장애물 충돌: 붉은 번쩍임
         if (hitTime > 0 && now - hitTime < FLASH_MS) {
@@ -279,6 +316,23 @@ public class RunnerMapView extends JComponent {
         g2.draw(new RoundRectangle2D.Float(0, 0, w - 1, h - 1, 10, 10));
 
         g2.dispose();
+    }
+
+    // 기억 가시방 공개 중 안내 (임시 그림). 방 그림을 가리지 않게 왼쪽 위 구석에
+    // (세로로 긴 방은 줄여 그리면 양옆이 비어서 그 자리에 들어간다)
+    private void drawPreviewCountdown(Graphics2D g2, int w, long now) {
+        int left = (int) Math.ceil((previewUntil - now) / 1000.0);
+        g2.setColor(new Color(0, 0, 0, 190));
+        g2.fillRoundRect(8, 8, 96, 72, 12, 12);
+        g2.setColor(Theme.GOLD);
+        g2.setFont(Theme.font(Font.BOLD, 13));
+        FontMetrics fm = g2.getFontMetrics();
+        String title = "기억하세요";
+        g2.drawString(title, 8 + (96 - fm.stringWidth(title)) / 2, 30);
+        g2.setFont(Theme.font(Font.BOLD, 30));
+        fm = g2.getFontMetrics();
+        String num = String.valueOf(left);
+        g2.drawString(num, 8 + (96 - fm.stringWidth(num)) / 2, 68);
     }
 
     // 맵이 화면보다 크면 러너를 따라가고(맵 끝에서는 멈춤), 작으면 가운데 정렬
@@ -347,6 +401,18 @@ public class RunnerMapView extends JComponent {
                     RoundRectangle2D r = cellRect(x, y, 6);
                     g2.drawLine((int) r.getX(), (int) r.getY(), (int) r.getMaxX(), (int) r.getMaxY());
                     g2.drawLine((int) r.getMaxX(), (int) r.getY(), (int) r.getX(), (int) r.getMaxY());
+                } else if (tile == MazeMap.LEVER) {
+                    // 레버 (임시 그림: 받침 + 손잡이)
+                    RoundRectangle2D r = cellRect(x, y, 0);
+                    double cx = r.getCenterX();
+                    double cy = r.getCenterY();
+                    g2.setColor(new Color(0x4A4F66));
+                    g2.fillRoundRect((int) (cx - 14), (int) (cy + 6), 28, 10, 4, 4);
+                    g2.setColor(new Color(0xC9A46A));
+                    g2.setStroke(new BasicStroke(4f, BasicStroke.CAP_ROUND, BasicStroke.JOIN_ROUND));
+                    g2.drawLine((int) cx, (int) (cy + 8), (int) (cx + 12), (int) (cy - 14));
+                    g2.setColor(new Color(0xE85B4B));
+                    g2.fillOval((int) (cx + 7), (int) (cy - 19), 10, 10);
                 } else if (tile == MazeMap.DOOR) {
                     // 닫힌 문 (임시 그림: 나무 문짝). 서버가 TILE로 바닥으로 바꾸면 다음 프레임부터 사라진다
                     g2.setColor(new Color(0x5B4632));

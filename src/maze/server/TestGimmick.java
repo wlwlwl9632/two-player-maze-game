@@ -40,7 +40,7 @@ public class TestGimmick extends Gimmick {
         // 이미 푼 뒤에 다시 답해도 clear() · fail()이 알아서 무시한다
         if (text.equals(ANSWER)) {
             clear();
-            openDoors();
+            openAllDoors();
         } else {
             fail();
         }
@@ -54,17 +54,6 @@ public class TestGimmick extends Gimmick {
             return true;
         }
         return false;
-    }
-
-    // 5단계 확인: 풀면 이 방의 닫힌 문(D)을 모두 바닥으로
-    private void openDoors() {
-        for (int y = 0; y < map.getHeight(); y++) {
-            for (int x = 0; x < map.getWidth(); x++) {
-                if (map.getTile(x, y) == MazeMap.DOOR) {
-                    changeTile(x, y, MazeMap.FLOOR);
-                }
-            }
-        }
     }
 
     @Override

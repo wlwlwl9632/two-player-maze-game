@@ -25,6 +25,7 @@ public class MazeMap {
     public static final char OBSTACLE = 'X';
     public static final char EXIT = 'E';
     public static final char DOOR = 'D';     // 닫힌 문 (벽처럼 막힘. 기믹을 풀면 서버가 TILE로 바닥으로 바꿈)
+    public static final char LEVER = 'L';    // 레버 (바닥처럼 지나감. 그 칸에서 조사하면 기믹이 판정)
 
     private final char[][] tiles;   // tiles[y][x]. 기믹이 setTile로 바꿀 수 있다
     private final char[][] original; // 파일에서 읽은 그대로 (restoreTiles로 되돌릴 때)
