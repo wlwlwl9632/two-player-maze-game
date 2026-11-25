@@ -1,0 +1,56 @@
+package maze.server;
+
+import maze.common.MazeMap;
+
+// 방 하나에 붙는 기믹(퍼즐)의 공통 틀
+// - 맵 파일에 gimmick=이름 줄이 있는 방에만 붙는다
+// - 방마다 객체를 하나씩 만들어 게임이 끝날 때까지 들고 있는다 (나갔다 들어와도 상태 유지)
+// - 기믹마다 필요한 메서드만 덮어쓴다. 나머지는 아무 일도 하지 않는 기본 동작
+//
+// 판정은 서버가 하므로 이 클래스는 서버(maze.server)에만 있다
+public abstract class Gimmick {
+
+    protected final GameRoom room;  // 메시지 보내기 · 체력 처리 등은 GameRoom을 통해서
+    protected final MazeMap map;    // 이 기믹이 붙은 방
+
+    protected Gimmick(GameRoom room, MazeMap map) {
+        this.room = room;
+        this.map = map;
+    }
+
+    // 러너가 이 방에 들어온 직후 (ROOM · EXPLORED · POS를 보낸 뒤에 불린다)
+    public void onEnter() {
+    }
+
+    // 러너가 (nx, ny)로 움직이려 할 때. tile은 그 칸의 글자
+    // true를 돌려주면 "기믹이 이 이동을 처리했음" → GameRoom은 원래 이동 판정을 하지 않는다
+    // (2단계 이후에 연결)
+    public boolean onMove(int nx, int ny, char tile) {
+        return false;
+    }
+
+    // 러너가 (x, y)에서 dir 방향을 보고 조사(Ctrl)했을 때 (2단계 INSPECT에서 연결)
+    public void onInspect(int x, int y, String dir) {
+    }
+
+    // 러너가 답을 입력했을 때 (3단계 ANSWER에서 연결)
+    public void onAnswer(String text) {
+    }
+
+    // 실패한 뒤 다시 도전할 때 처음 상태로 (4단계에서 연결)
+    public void reset() {
+    }
+
+    // ---------------- 이름으로 기믹 만들기 ----------------
+
+    // 맵 파일의 gimmick= 이름에 맞는 기믹 객체. 모르는 이름이면 null
+    // 새 기믹을 추가할 때는 클래스를 하나 만들고 여기에 case 한 줄만 추가한다
+    public static Gimmick create(String name, GameRoom room, MazeMap map) {
+        switch (name) {
+            case "test":
+                return new TestGimmick(room, map);
+            default:
+                return null;
+        }
+    }
+}

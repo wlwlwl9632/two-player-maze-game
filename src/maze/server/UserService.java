@@ -110,6 +110,11 @@ public class UserService extends Thread {
                     .toUpperCase(Locale.ROOT);
             room.handleMove(this, dir);
         }
+        // 러너 조사 요청 (기믹에게 넘김)
+        // 아래 else(모르는 메시지는 상대에게 전달)보다 먼저 걸러야 관찰자에게 새지 않는다
+        else if (msg.equals(Protocol.INSPECT)) {
+            room.handleInspect(this);
+        }
         // 역할 선택 요청인지 확인
         else if (msg.startsWith(Protocol.ROLE_SELECT)) {
             String role = msg.substring(Protocol.ROLE_SELECT.length())

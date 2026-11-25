@@ -32,8 +32,10 @@ public class MazeMap {
     private final int startY;
     private final String imagePath;
     private final String name;      // 맵 파일 경로 (방을 구분하는 이름)
+    private final String gimmickName; // 이 방의 기믹 이름 (gimmick= 줄, 없으면 null)
 
-    private MazeMap(String name, char[][] tiles, int startX, int startY, String imagePath) {
+    private MazeMap(String name, char[][] tiles, int startX, int startY,
+            String imagePath, String gimmickName) {
         this.name = name;
         this.tiles = tiles;
         this.height = tiles.length;
@@ -41,6 +43,7 @@ public class MazeMap {
         this.startX = startX;
         this.startY = startY;
         this.imagePath = imagePath;
+        this.gimmickName = gimmickName;
     }
 
     // 클래스패스에서 맵 파일 읽기 (예: "/maps/map1.txt")
@@ -51,6 +54,7 @@ public class MazeMap {
         }
 
         String imagePath = null;
+        String gimmickName = null;
         List<String> rows = new ArrayList<>();
         try (BufferedReader reader = new BufferedReader(
                 new InputStreamReader(in, StandardCharsets.UTF_8))) {
@@ -63,6 +67,11 @@ public class MazeMap {
                 }
                 if (line.startsWith("image=")) {
                     imagePath = line.substring("image=".length()).trim();
+                    continue;
+                }
+                // 기믹 이름 (예: gimmick=test). 칸 줄로 읽히지 않도록 rows.add보다 먼저 거른다
+                if (line.startsWith("gimmick=")) {
+                    gimmickName = line.substring("gimmick=".length()).trim();
                     continue;
                 }
                 rows.add(line);
@@ -96,7 +105,7 @@ public class MazeMap {
             }
         }
         // 시작 위치(S)는 시작 방에만 있다. 다른 방은 없어도 된다 (getStartX() == -1)
-        return new MazeMap(resourcePath, tiles, startX, startY, imagePath);
+        return new MazeMap(resourcePath, tiles, startX, startY, imagePath, gimmickName);
     }
 
     // 맵 밖은 벽으로 취급
@@ -142,5 +151,10 @@ public class MazeMap {
     // 배경 그림 경로 (없으면 null. 그림이 없는 방은 칸 그림을 이어 붙여 그린다)
     public String getImagePath() {
         return imagePath;
+    }
+
+    // 이 방의 기믹 이름 (기믹이 없는 방이면 null)
+    public String getGimmickName() {
+        return gimmickName;
     }
 }

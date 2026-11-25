@@ -43,6 +43,11 @@ public class Protocol {
     // 러너 주변 1칸 중 새로 밝혀진 칸 (한 칸에 한 번만, POS보다 먼저 보냄)
     public static final String EXPLORED = "EXPLORED:";            // EXPLORED:x:y
 
+    // 기믹
+    // 클라이언트(러너) → 서버
+    // 왼쪽 Ctrl로 조사. 좌표는 보내지 않는다 (서버가 아는 러너 위치 · 방향으로 판정)
+    public static final String INSPECT = "INSPECT";
+
     // 방향
     public static final String UP = "UP";
     public static final String DOWN = "DOWN";

@@ -254,6 +254,10 @@ public class RunnerGameScreen extends JPanel {
         if (controlsLocked || runnerX < 0) {
             return;
         }
+        // 기믹 판정용으로 서버에도 알린다 (서버가 지금 방의 기믹에게 넘김)
+        // 아래의 고정된 조사 문구(낡은 포탈 등)는 지금처럼 이 화면에서 바로 보여 준다
+        network.send(Protocol.INSPECT);
+
         char tile = map.getTile(runnerX, runnerY);
         switch (tile) {
             case MazeMap.VORTEX:

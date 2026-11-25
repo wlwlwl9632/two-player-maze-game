@@ -50,6 +50,12 @@ public class GameRoom {
     // 게임 오버 후 다시 시작 예약용
     private final Timer resetTimer = new Timer("reset-timer", true);
 
+    // ---- 기믹 ----
+    // 방마다의 기믹 ("열,행" → 기믹). 처음 들어갈 때 만들고, 게임을 다시 시작하면 비운다
+    private final Map<String, Gimmick> gimmicks = new HashMap<>();
+    // 지금 방의 기믹 (기믹이 없는 방이면 null)
+    private Gimmick gimmick;
+
     public GameRoom(Server server) {
         this.server = server;
         try {
@@ -171,10 +177,13 @@ public class GameRoom {
         // 탐색 기록을 모두 지우고 시작 방부터 (ROOM → EXPLORED → POS 순서)
         exploredByRoom.clear();
         explored = exploredFor(roomX, roomY);
+        // 기믹도 처음 상태로 (지난 판에 풀어 둔 기믹이 남지 않게)
+        gimmicks.clear();
         broadcast(Protocol.ROOM + roomX + ":" + roomY);
         revealAround(runnerX, runnerY);
         broadcast(Protocol.POS + runnerX + ":" + runnerY + ":" + runnerDir);
         broadcast(Protocol.HP + hp);
+        enterGimmick();
     }
 
     // 러너 이동 요청 처리
@@ -305,7 +314,54 @@ public class GameRoom {
         resendExplored();
         revealAround(runnerX, runnerY);
         broadcast(Protocol.POS + runnerX + ":" + runnerY + ":" + runnerDir);
+        // 방 화면이 다 바뀐 뒤에 기믹 시작 (기믹 메시지가 이전 방 화면에 가지 않게)
+        enterGimmick();
         return true;
+    }
+
+    // ---------------- 기믹 ----------------
+
+    // 지금 방(roomX, roomY)의 기믹을 꺼내 onEnter()를 부른다
+    // 처음 들어가는 방이면 맵 파일의 gimmick= 이름으로 새로 만든다
+    // resetMaze, enterNeighborRoom (둘 다 synchronized) 안에서만 불린다
+    private void enterGimmick() {
+        String name = map.getGimmickName();
+        if (name == null) {
+            gimmick = null;     // 기믹이 없는 방
+            return;
+        }
+        String key = roomX + "," + roomY;
+        gimmick = gimmicks.get(key);
+        if (gimmick == null) {
+            gimmick = Gimmick.create(name, this, map);
+            if (gimmick == null) {
+                server.AppendText("알 수 없는 기믹 이름: " + name + " (" + map.getName() + ")");
+                return;
+            }
+            gimmicks.put(key, gimmick);
+        }
+        gimmick.onEnter();
+    }
+
+    // 러너의 조사(INSPECT) 처리: 지금 방의 기믹에게 러너 위치 · 방향을 넘긴다
+    // synchronized : 이동(handleMove)과 같은 락 → 조사하는 순간의 위치가 이동 도중에 바뀌지 않는다
+    public synchronized void handleInspect(UserService requester) {
+        if (!playing || map == null) {
+            return;     // 게임 오버 · 탈출 · 상대 퇴장 중에는 무시
+        }
+        // 러너만 조사할 수 있다
+        if (!getRole(requester).equals(Protocol.RUNNER)) {
+            return;
+        }
+        if (gimmick == null) {
+            return;     // 기믹이 없는 방
+        }
+        gimmick.onInspect(runnerX, runnerY, runnerDir);
+    }
+
+    // 기믹이 서버 창에 기록을 남길 때 사용
+    void log(String msg) {
+        server.AppendText(msg);
     }
 
     // 방 가장자리(side 쪽)의 걸을 수 있는 칸 목록. 위 · 아래는 왼쪽부터, 왼쪽 · 오른쪽은 위부터
