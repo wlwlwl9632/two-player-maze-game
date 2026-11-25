@@ -370,8 +370,9 @@ public class GameRoom {
         if (gimmick == null) {
             return;
         }
-        // 채팅과 같은 방식으로 정리: 앞뒤 공백 제거, 빈 답은 무시, 너무 길면 자름
-        text = text.trim();
+        // 채팅처럼 정리: 앞뒤 공백 제거, 빈 답은 무시, 너무 길면 자름
+        // strip()은 trim()과 달리 한글 입력기의 전각 공백(U+3000)도 지운다
+        text = text.strip();
         if (text.isEmpty()) {
             return;
         }
@@ -381,31 +382,43 @@ public class GameRoom {
         gimmick.onAnswer(text);
     }
 
-    // ---- 기믹이 부르는 메서드 (같은 패키지에서만) ----
-    // 모두 handleInspect · handleAnswer · enterGimmick 등 synchronized 메서드 안에서 불린다
+    // ---- 기믹이 부르는 메서드 (같은 패키지에서만, Gimmick의 sendClue · clear · fail을 통해) ----
+    // from : 부른 기믹. 러너가 지금 있는 방의 기믹일 때만 처리한다
+    //   → 나중에 타이머(라운드 · 제한 시간)를 쓰는 기믹이, 러너가 방을 나간 뒤나
+    //     게임 오버 뒤에 늦게 불러도 엉뚱한 방 · 엉뚱한 판에 알림이 가지 않게
+    // 타이머 스레드에서 불려도 안전하도록 synchronized (같은 스레드면 다시 잡아도 된다)
+
+    // 지금 방의 기믹이고 게임 중인지
+    private boolean isActive(Gimmick from) {
+        return playing && from != null && from == gimmick;
+    }
 
     // 러너에게만 단서 보내기 (관찰자에게 가면 안 되는 내용)
-    void sendClue(String name, String text) {
+    synchronized void sendClue(Gimmick from, String name, String text) {
+        if (!isActive(from)) {
+            return;
+        }
         UserService runner = getRunner();
         if (runner != null) {
-            runner.WriteOne(Protocol.CLUE + name + ":" + text);
+            // 이름의 ':'는 받는 쪽이 이름 · 내용을 나누는 기준이라 바꿔 둔다 (내용의 ':'는 그대로 됨)
+            runner.WriteOne(Protocol.CLUE + name.replace(':', ' ') + ":" + text);
         }
     }
 
     // 지금 방의 기믹을 풀었음 (한 번만 알림)
-    void clearGimmick() {
-        if (gimmick == null || gimmick.isCleared()) {
+    synchronized void clearGimmick(Gimmick from) {
+        if (!isActive(from) || from.isCleared()) {
             return;
         }
-        gimmick.setCleared();
+        from.setCleared();
         server.AppendText("기믹 성공: " + map.getName());
         broadcast(Protocol.GIMMICK_CLEAR);
     }
 
-    // 지금 방의 기믹에 실패함
+    // 지금 방의 기믹에 실패함 (이미 푼 기믹은 실패하지 않음)
     // (4단계에서 체력 -1 · 기믹 처음 상태로 되돌리기를 여기에 더한다)
-    void failGimmick() {
-        if (gimmick == null) {
+    synchronized void failGimmick(Gimmick from) {
+        if (!isActive(from) || from.isCleared()) {
             return;
         }
         server.AppendText("기믹 실패: " + map.getName());

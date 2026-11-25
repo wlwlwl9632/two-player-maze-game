@@ -28,19 +28,17 @@ public class TestGimmick extends Gimmick {
         room.log("테스트 기믹 조사: (" + x + "," + y + ") " + dir
                 + " 칸='" + map.getTile(x, y) + "'");
         // 단서 내용에 ':'가 있어도 잘리지 않는지 함께 확인
-        room.sendClue("테스트 석판", "정답은 '" + ANSWER + "' (조사 위치 " + x + ":" + y + ")");
+        sendClue("테스트 석판", "정답은 '" + ANSWER + "' (조사 위치 " + x + ":" + y + ")");
     }
 
     @Override
     public void onAnswer(String text) {
         room.log("테스트 기믹 답: " + text);
-        if (isCleared()) {
-            return;     // 이미 풀었으면 더 판정하지 않음
-        }
+        // 이미 푼 뒤에 다시 답해도 clear() · fail()이 알아서 무시한다
         if (text.equals(ANSWER)) {
-            room.clearGimmick();
+            clear();
         } else {
-            room.failGimmick();
+            fail();
         }
     }
 }

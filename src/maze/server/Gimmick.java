@@ -29,6 +29,23 @@ public abstract class Gimmick {
         cleared = true;
     }
 
+    // ---- 기믹에서 쓰는 도구 (자기 자신을 함께 넘겨서, 지금 방의 기믹일 때만 처리됨) ----
+
+    // 러너에게만 단서 보내기. 이름에는 ':'를 쓰지 않는다
+    protected void sendClue(String name, String text) {
+        room.sendClue(this, name, text);
+    }
+
+    // 이 기믹을 풀었음 (두 번 불러도 알림은 한 번)
+    protected void clear() {
+        room.clearGimmick(this);
+    }
+
+    // 이 기믹에 실패함
+    protected void fail() {
+        room.failGimmick(this);
+    }
+
     // 러너가 이 방에 들어온 직후 (ROOM · EXPLORED · POS를 보낸 뒤에 불린다)
     public void onEnter() {
     }
