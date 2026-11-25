@@ -6,6 +6,7 @@ import maze.common.MazeMap;
 // 1단계 : 방에 들어올 때마다 몇 번째인지 서버 창에 찍는다 (방마다 객체가 하나인지)
 // 2단계 : 조사하면 서버가 아는 러너 위치 · 방향을 찍는다
 // 3단계 : 조사하면 러너에게만 단서(CLUE)를 보내고, 답이 "열쇠"면 성공 · 아니면 실패
+// 4단계 : 실패하면 목숨 -1, 살아 있으면 입구로 돌아감
 public class TestGimmick extends Gimmick {
 
     private static final String ANSWER = "열쇠";
@@ -40,5 +41,12 @@ public class TestGimmick extends Gimmick {
         } else {
             fail();
         }
+    }
+
+    // 4단계 확인: 실패 후 살아 있으면 불림 → 러너를 입구로
+    @Override
+    public void reset() {
+        room.log("테스트 기믹 다시 도전 → 입구로");
+        returnToEntrance();
     }
 }

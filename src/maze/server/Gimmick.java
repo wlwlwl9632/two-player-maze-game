@@ -41,9 +41,14 @@ public abstract class Gimmick {
         room.clearGimmick(this);
     }
 
-    // 이 기믹에 실패함
+    // 이 기믹에 실패함 → 목숨 -1, 살아 있으면 이어서 reset()이 불린다
     protected void fail() {
         room.failGimmick(this);
+    }
+
+    // 러너를 이 방에 들어온 칸으로 돌려보냄 (reset()에서 쓰면 "처음부터 다시")
+    protected void returnToEntrance() {
+        room.returnToEntrance(this);
     }
 
     // 러너가 이 방에 들어온 직후 (ROOM · EXPLORED · POS를 보낸 뒤에 불린다)
@@ -65,7 +70,9 @@ public abstract class Gimmick {
     public void onAnswer(String text) {
     }
 
-    // 실패한 뒤 다시 도전할 때 처음 상태로 (4단계에서 연결)
+    // 실패해서 목숨이 줄었지만 아직 살아 있을 때 (fail() 뒤에 GameRoom이 부른다)
+    // 다시 도전할 수 있게 처음 상태로: 정답 새로 뽑기, 러너를 입구로(returnToEntrance) 등
+    // 게임 오버가 되면 불리지 않는다 (그때는 게임 전체가 처음부터)
     public void reset() {
     }
 

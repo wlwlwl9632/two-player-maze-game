@@ -55,6 +55,10 @@ public class GameRoom {
     private final Map<String, Gimmick> gimmicks = new HashMap<>();
     // 지금 방의 기믹 (기믹이 없는 방이면 null)
     private Gimmick gimmick;
+    // 러너가 지금 방에 들어온 칸과 방향 (기믹 실패 후 입구로 돌려보낼 때)
+    private int entryX;
+    private int entryY;
+    private String entryDir = Protocol.UP;
 
     public GameRoom(Server server) {
         this.server = server;
@@ -236,12 +240,7 @@ public class GameRoom {
             }
             lastHitTime = now;
             requester.WriteOne(Protocol.BUMP + Protocol.OBSTACLE);
-            hp--;
-            broadcast(Protocol.HP + hp);
-            server.AppendText("러너가 장애물에 부딪힘. 남은 체력: " + hp);
-            if (hp <= 0) {
-                gameOver();
-            }
+            damage("장애물에 부딪힘");
             return;
         }
 
@@ -325,6 +324,11 @@ public class GameRoom {
     // 처음 들어가는 방이면 맵 파일의 gimmick= 이름으로 새로 만든다
     // resetMaze, enterNeighborRoom (둘 다 synchronized) 안에서만 불린다
     private void enterGimmick() {
+        // 들어온 칸을 입구로 기억 (기믹이 없는 방이어도 기억해 둔다)
+        entryX = runnerX;
+        entryY = runnerY;
+        entryDir = runnerDir;
+
         String name = map.getGimmickName();
         if (name == null) {
             gimmick = null;     // 기믹이 없는 방
@@ -416,13 +420,33 @@ public class GameRoom {
     }
 
     // 지금 방의 기믹에 실패함 (이미 푼 기믹은 실패하지 않음)
-    // (4단계에서 체력 -1 · 기믹 처음 상태로 되돌리기를 여기에 더한다)
+    // 규칙: 어느 기믹이든 실패하면 목숨 -1, 살아 있으면 같은 방에서 다시 도전
+    // 보내는 순서: GIMMICK_FAIL → HP → (체력 0이면 GAME_OVER / 아니면 기믹 reset()이 보내는 것)
     synchronized void failGimmick(Gimmick from) {
         if (!isActive(from) || from.isCleared()) {
             return;
         }
         server.AppendText("기믹 실패: " + map.getName());
         broadcast(Protocol.GIMMICK_FAIL);
+        // 게임 오버가 됐으면 여기서 끝 (reset을 부르면 게임 오버 화면 중에 기믹 메시지가 나간다)
+        if (!damage("기믹 실패")) {
+            return;
+        }
+        // 다시 도전할 수 있게 기믹을 처음 상태로 (정답 새로 뽑기, 러너를 입구로 등은 기믹마다)
+        from.reset();
+    }
+
+    // 러너를 이 방에 들어온 칸(입구)으로 돌려보냄 (가시방처럼 처음부터 다시 하는 기믹용)
+    synchronized void returnToEntrance(Gimmick from) {
+        if (!isActive(from)) {
+            return;
+        }
+        runnerX = entryX;
+        runnerY = entryY;
+        runnerDir = entryDir;
+        // 한 칸보다 멀리 옮기므로 러너 화면은 걷지 않고 바로 옮겨 놓는다 (RunnerMapView.setRunner)
+        revealAround(runnerX, runnerY);
+        broadcast(Protocol.POS + runnerX + ":" + runnerY + ":" + runnerDir);
     }
 
     // 기믹이 서버 창에 기록을 남길 때 사용
@@ -487,6 +511,20 @@ public class GameRoom {
                 }
             }
         }
+    }
+
+    // 체력 -1 (장애물 · 기믹 실패가 함께 쓴다)
+    // 체력을 알리고, 0이 되면 게임 오버. 아직 살아 있으면 true
+    // synchronized 메서드(handleMove, failGimmick) 안에서만 불린다
+    private boolean damage(String reason) {
+        hp--;
+        broadcast(Protocol.HP + hp);
+        server.AppendText("러너 체력 -1 (" + reason + "). 남은 체력: " + hp);
+        if (hp <= 0) {
+            gameOver();
+            return false;
+        }
+        return true;
     }
 
     // 제자리에서 바라보는 방향만 바꿔 알림
