@@ -12,10 +12,21 @@ public abstract class Gimmick {
 
     protected final GameRoom room;  // 메시지 보내기 · 체력 처리 등은 GameRoom을 통해서
     protected final MazeMap map;    // 이 기믹이 붙은 방
+    private boolean cleared = false; // 풀었는지 (GameRoom.clearGimmick()에서 true)
 
     protected Gimmick(GameRoom room, MazeMap map) {
         this.room = room;
         this.map = map;
+    }
+
+    // 이미 푼 기믹인지 (풀고 나간 방에 다시 들어왔을 때 등에 쓴다)
+    public boolean isCleared() {
+        return cleared;
+    }
+
+    // GameRoom.clearGimmick()만 부른다 (같은 패키지)
+    void setCleared() {
+        cleared = true;
     }
 
     // 러너가 이 방에 들어온 직후 (ROOM · EXPLORED · POS를 보낸 뒤에 불린다)
@@ -29,11 +40,11 @@ public abstract class Gimmick {
         return false;
     }
 
-    // 러너가 (x, y)에서 dir 방향을 보고 조사(Ctrl)했을 때 (2단계 INSPECT에서 연결)
+    // 러너가 (x, y)에서 dir 방향을 보고 조사(Ctrl)했을 때 (INSPECT)
     public void onInspect(int x, int y, String dir) {
     }
 
-    // 러너가 답을 입력했을 때 (3단계 ANSWER에서 연결)
+    // 러너가 답을 입력했을 때 (ANSWER. 앞뒤 공백을 지운, 비어 있지 않은 글)
     public void onAnswer(String text) {
     }
 

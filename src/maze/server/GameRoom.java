@@ -359,6 +359,59 @@ public class GameRoom {
         gimmick.onInspect(runnerX, runnerY, runnerDir);
     }
 
+    // 러너가 입력한 답(ANSWER) 처리: 지금 방의 기믹에게 넘긴다
+    public synchronized void handleAnswer(UserService requester, String text) {
+        if (!playing || map == null) {
+            return;
+        }
+        if (!getRole(requester).equals(Protocol.RUNNER)) {
+            return;     // 관찰자가 답을 대신 넣을 수는 없다
+        }
+        if (gimmick == null) {
+            return;
+        }
+        // 채팅과 같은 방식으로 정리: 앞뒤 공백 제거, 빈 답은 무시, 너무 길면 자름
+        text = text.trim();
+        if (text.isEmpty()) {
+            return;
+        }
+        if (text.length() > Protocol.MAX_ANSWER_LENGTH) {
+            text = text.substring(0, Protocol.MAX_ANSWER_LENGTH);
+        }
+        gimmick.onAnswer(text);
+    }
+
+    // ---- 기믹이 부르는 메서드 (같은 패키지에서만) ----
+    // 모두 handleInspect · handleAnswer · enterGimmick 등 synchronized 메서드 안에서 불린다
+
+    // 러너에게만 단서 보내기 (관찰자에게 가면 안 되는 내용)
+    void sendClue(String name, String text) {
+        UserService runner = getRunner();
+        if (runner != null) {
+            runner.WriteOne(Protocol.CLUE + name + ":" + text);
+        }
+    }
+
+    // 지금 방의 기믹을 풀었음 (한 번만 알림)
+    void clearGimmick() {
+        if (gimmick == null || gimmick.isCleared()) {
+            return;
+        }
+        gimmick.setCleared();
+        server.AppendText("기믹 성공: " + map.getName());
+        broadcast(Protocol.GIMMICK_CLEAR);
+    }
+
+    // 지금 방의 기믹에 실패함
+    // (4단계에서 체력 -1 · 기믹 처음 상태로 되돌리기를 여기에 더한다)
+    void failGimmick() {
+        if (gimmick == null) {
+            return;
+        }
+        server.AppendText("기믹 실패: " + map.getName());
+        broadcast(Protocol.GIMMICK_FAIL);
+    }
+
     // 기믹이 서버 창에 기록을 남길 때 사용
     void log(String msg) {
         server.AppendText(msg);
@@ -497,6 +550,17 @@ public class GameRoom {
             return player1;
         }
         if (Protocol.OBSERVER.equals(player2Role)) {
+            return player2;
+        }
+        return null;
+    }
+
+    // 러너 역할의 플레이어 (없으면 null)
+    private UserService getRunner() {
+        if (Protocol.RUNNER.equals(player1Role)) {
+            return player1;
+        }
+        if (Protocol.RUNNER.equals(player2Role)) {
             return player2;
         }
         return null;

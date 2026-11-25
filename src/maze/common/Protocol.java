@@ -47,6 +47,15 @@ public class Protocol {
     // 클라이언트(러너) → 서버
     // 왼쪽 Ctrl로 조사. 좌표는 보내지 않는다 (서버가 아는 러너 위치 · 방향으로 판정)
     public static final String INSPECT = "INSPECT";
+    // 러너가 기믹에 답을 입력 (받아쓰기 문장, 쪽지 계산 답 등)
+    public static final String ANSWER = "ANSWER:";                // ANSWER:내용
+    public static final int MAX_ANSWER_LENGTH = 100;              // 답 최대 글자 수
+    // 서버 → 러너만 (관찰자에게 보내면 안 되는 단서. 판마다 바뀌는 정답이 들어갈 수 있다)
+    // 이름에는 ':'를 쓰지 않는다. 내용에는 ':'가 있어도 된다 (받는 쪽에서 3조각으로 나눔)
+    public static final String CLUE = "CLUE:";                    // CLUE:이름:내용
+    // 서버 → 둘 다
+    public static final String GIMMICK_CLEAR = "GIMMICK_CLEAR";   // 지금 방의 기믹을 풀었음
+    public static final String GIMMICK_FAIL = "GIMMICK_FAIL";     // 지금 방의 기믹에 실패함
 
     // 방향
     public static final String UP = "UP";

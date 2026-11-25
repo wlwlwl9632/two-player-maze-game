@@ -384,6 +384,24 @@ public class ClientView extends JFrame {
             }
         }
 
+        // 기믹 단서 (CLUE:이름:내용, 러너만 받음)
+        // 지금은 상호작용 칸에 보여 준다 (나중에 대화상자가 생기면 그쪽으로)
+        else if (msg.startsWith(Protocol.CLUE)) {
+            // 내용에 ':'가 있어도 잘리지 않도록 최대 3조각
+            String[] data = msg.split(":", 3);
+            if (data.length == 3 && runnerScreen != null) {
+                runnerScreen.addInteraction("[조사]", data[1], data[2], false);
+            }
+        }
+
+        // 지금 방의 기믹 성공 · 실패 (둘 다 받음)
+        else if (msg.equals(Protocol.GIMMICK_CLEAR)) {
+            chatPanel.appendSystem("기믹을 풀었습니다!");
+        }
+        else if (msg.equals(Protocol.GIMMICK_FAIL)) {
+            chatPanel.appendSystem("기믹에 실패했습니다.");
+        }
+
         // 상대방 연결 종료
         else if (msg.equals(Protocol.OPPONENT_DISCONNECTED)) {
             observerButton.setEnabled(false);
