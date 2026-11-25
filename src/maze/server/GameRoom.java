@@ -212,6 +212,13 @@ public class GameRoom {
                 return; // 알 수 없는 방향
         }
 
+        // 지금 방의 기믹이 이 이동을 먼저 볼 기회 (예: 5초 공개 중 이동 막기, 가시를 밟으면 실패,
+        // 풀기 전에는 방 밖으로 못 나가게). true면 기믹이 처리했으니 아래 판정은 하지 않는다
+        // 방 밖 좌표도 넘긴다 (그 칸은 getTile이 벽 '#'으로 돌려줌) → 방을 나가는 이동도 막을 수 있다
+        if (gimmick != null && gimmick.onMove(nx, ny, map.getTile(nx, ny))) {
+            return;
+        }
+
         // 방 밖으로 나가는 이동: 이웃 방이 있으면 그 방으로 들어감
         if (nx < 0 || ny < 0 || nx >= map.getWidth() || ny >= map.getHeight()) {
             if (enterNeighborRoom(dir, nx, ny)) {
@@ -254,6 +261,7 @@ public class GameRoom {
 
         // 출구 도착
         if (tile == MazeMap.EXIT) {
+            leaveGimmick();
             playing = false;
             server.AppendText("러너가 출구에 도착했습니다!");
             broadcast(Protocol.CLEAR);
@@ -297,6 +305,9 @@ public class GameRoom {
         int[] arrive = to.get(Math.min(index, to.size() - 1));
         int ax = arrive[0];
         int ay = arrive[1];
+
+        // 지금 방의 기믹에게 "러너가 나간다"를 알림 (타이머 멈추기 등). 방을 바꾸기 직전에
+        leaveGimmick();
 
         // 지금 방의 탐색 기록은 exploredByRoom에 남아 있으므로 그대로 두고 방을 바꾼다
         roomX = nextRoomX;
@@ -345,6 +356,19 @@ public class GameRoom {
             gimmicks.put(key, gimmick);
         }
         gimmick.onEnter();
+    }
+
+    // 러너가 지금 방의 기믹을 떠남: 방을 나갈 때 · 게임 오버 · 출구 도착 · 상대 퇴장
+    // 기믹의 onLeave()를 부른 뒤 "지금 방 기믹"을 비운다
+    // → 비운 뒤에는 isActive()가 false라서, 늦게 도착한 타이머가 sendClue · clear · fail을 불러도 무시된다
+    // synchronized 메서드 안에서만 불린다
+    private void leaveGimmick() {
+        if (gimmick == null) {
+            return;
+        }
+        Gimmick leaving = gimmick;
+        gimmick = null;
+        leaving.onLeave();
     }
 
     // 러너의 조사(INSPECT) 처리: 지금 방의 기믹에게 러너 위치 · 방향을 넘긴다
@@ -542,6 +566,7 @@ public class GameRoom {
             return;     // 이미 처리함
         }
         playerLeft = true;
+        leaveGimmick();     // 기믹 타이머 등 멈춤
         playing = false;    // 남은 러너가 보내는 MOVE는 이제 무시됨
         server.AppendText(leaver.getPlayerName() + " 연결 종료 → 게임을 멈춥니다.");
 
@@ -553,6 +578,7 @@ public class GameRoom {
 
     // 체력 0: 게임 오버를 알리고 잠시 뒤 처음부터 다시 시작
     private void gameOver() {
+        leaveGimmick();     // 기믹 타이머 등 멈춤 (3초 뒤 resetMaze가 기믹을 모두 새로 만든다)
         playing = false;
         server.AppendText("게임 오버! 잠시 후 다시 시작합니다.");
         broadcast(Protocol.GAME_OVER);

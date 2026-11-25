@@ -55,9 +55,16 @@ public abstract class Gimmick {
     public void onEnter() {
     }
 
-    // 러너가 (nx, ny)로 움직이려 할 때. tile은 그 칸의 글자
+    // 러너가 이 방을 떠날 때 (다른 방으로 이동 · 게임 오버 · 출구 도착 · 상대 퇴장)
+    // 타이머를 쓰는 기믹은 여기서 멈춘다 (onEnter에서 시작 → onLeave에서 멈춤이 짝)
+    // 이 메서드가 불릴 때는 이미 "지금 방 기믹"이 아니라서 sendClue · clear · fail은 무시된다
+    public void onLeave() {
+    }
+
+    // 러너가 (nx, ny)로 움직이려 할 때 (벽 · 장애물 · 방 밖 판정보다 먼저). tile은 그 칸의 글자
+    // 방 밖 좌표일 수도 있다 (그때 tile은 벽 '#') → 풀기 전에는 방을 못 나가게 하는 데 쓸 수 있다
     // true를 돌려주면 "기믹이 이 이동을 처리했음" → GameRoom은 원래 이동 판정을 하지 않는다
-    // (2단계 이후에 연결)
+    // (예: 5초 공개 중에는 true로 이동 막기, 가시 칸이면 fail() 부르고 true)
     public boolean onMove(int nx, int ny, char tile) {
         return false;
     }
