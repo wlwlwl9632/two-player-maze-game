@@ -183,6 +183,8 @@ public class GameRoom {
         explored = exploredFor(roomX, roomY);
         // 기믹도 처음 상태로 (지난 판에 풀어 둔 기믹이 남지 않게)
         gimmicks.clear();
+        // 기믹이 바꾼 칸(열린 문 등)도 모든 방에서 원래대로 (World가 방을 캐시해서 그대로 남아 있음)
+        world.restoreAllTiles();
         broadcast(Protocol.ROOM + roomX + ":" + roomY);
         revealAround(runnerX, runnerY);
         broadcast(Protocol.POS + runnerX + ":" + runnerY + ":" + runnerDir);
@@ -229,8 +231,8 @@ public class GameRoom {
 
         char tile = map.getTile(nx, ny);
 
-        // 벽: 제자리에서 방향만 바꿈
-        if (tile == MazeMap.WALL) {
+        // 벽 · 닫힌 문: 제자리에서 방향만 바꿈
+        if (tile == MazeMap.WALL || tile == MazeMap.DOOR) {
             turn(dir);
             requester.WriteOne(Protocol.BUMP + Protocol.WALL);
             return;
@@ -319,8 +321,9 @@ public class GameRoom {
         explored = exploredFor(roomX, roomY);
         server.AppendText("러너가 방 (" + roomX + "," + roomY + ")로 이동: " + map.getName());
 
-        // ROOM → (관찰자에게) 이 방에서 이미 밝혀 둔 칸 → 새로 밝혀진 칸 → POS
+        // ROOM → 이 방에서 바뀐 칸(TILE) → (관찰자에게) 이미 밝혀 둔 칸 → 새로 밝혀진 칸 → POS
         broadcast(Protocol.ROOM + roomX + ":" + roomY);
+        resendTiles();
         resendExplored();
         revealAround(runnerX, runnerY);
         broadcast(Protocol.POS + runnerX + ":" + runnerY + ":" + runnerDir);
@@ -458,6 +461,35 @@ public class GameRoom {
         }
         // 다시 도전할 수 있게 기믹을 처음 상태로 (정답 새로 뽑기, 러너를 입구로 등은 기믹마다)
         from.reset();
+    }
+
+    // 지금 방의 칸 하나를 바꾸고 두 플레이어에게 알림 (문 열기, 가시 솟기 등)
+    // 바닥 계열 글자(. D X E 등)끼리만 바꾼다 (벽 · 통로는 러너 배경 그림이 안 바뀜, MazeMap 주석 참고)
+    synchronized void changeTile(Gimmick from, int x, int y, char c) {
+        if (!isActive(from)) {
+            return;
+        }
+        if (x < 0 || y < 0 || x >= map.getWidth() || y >= map.getHeight()) {
+            return;
+        }
+        if (map.getTile(x, y) == c) {
+            return;     // 이미 그 글자면 보낼 필요 없음
+        }
+        map.setTile(x, y, c);
+        broadcast(Protocol.TILE + x + ":" + y + ":" + c);
+    }
+
+    // 다시 들어온 방: 클라이언트도 바뀐 칸을 들고 있지만, 늦게 접속하거나 어긋났을 때를 위해
+    // 원래와 다른 칸을 모두 다시 보낸다 (같은 글자를 또 받아도 결과는 같다)
+    private void resendTiles() {
+        for (int y = 0; y < map.getHeight(); y++) {
+            for (int x = 0; x < map.getWidth(); x++) {
+                char now = map.getTile(x, y);
+                if (now != map.getOriginalTile(x, y)) {
+                    broadcast(Protocol.TILE + x + ":" + y + ":" + now);
+                }
+            }
+        }
     }
 
     // 러너를 이 방에 들어온 칸(입구)으로 돌려보냄 (가시방처럼 처음부터 다시 하는 기믹용)

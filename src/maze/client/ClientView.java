@@ -367,6 +367,11 @@ public class ClientView extends JFrame {
         }
         else if (msg.equals(Protocol.GAME_RESET)) {
             chatPanel.appendSystem("처음부터 다시 시작합니다.");
+            // 기믹이 바꾼 칸(열린 문 등)을 모든 방에서 원래대로 (서버도 같은 때 되돌림)
+            World w = getWorld();
+            if (w != null) {
+                w.restoreAllTiles();
+            }
             if (runnerScreen != null) {
                 runnerScreen.onReset();
             }
@@ -391,6 +396,18 @@ public class ClientView extends JFrame {
             String[] data = msg.split(":", 3);
             if (data.length == 3 && runnerScreen != null) {
                 runnerScreen.addInteraction("[조사]", data[1], data[2], false);
+            }
+        }
+
+        // 지금 방의 칸이 바뀜 (TILE:x:y:글자, 둘 다 받음). 예: 기믹을 풀어 문이 열림
+        // 이 클라이언트의 방 객체(World 캐시)를 바꾼다. 러너 화면은 매 프레임 칸을 읽어 그리므로 바로 보인다
+        else if (msg.startsWith(Protocol.TILE)) {
+            String[] data = msg.split(":");
+            if (data.length == 4 && data[3].length() == 1) {
+                MazeMap room = currentRoom();
+                if (room != null) {
+                    room.setTile(Integer.parseInt(data[1]), Integer.parseInt(data[2]), data[3].charAt(0));
+                }
             }
         }
 

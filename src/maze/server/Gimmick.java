@@ -46,6 +46,12 @@ public abstract class Gimmick {
         room.failGimmick(this);
     }
 
+    // 이 방의 (x, y) 칸을 c로 바꿈 → 두 화면에 TILE (예: 문 열기 changeTile(x, y, '.'))
+    // 바닥 계열 글자(. D X E 등)끼리만. 게임 오버 후에는 서버가 모두 원래대로 되돌린다
+    protected void changeTile(int x, int y, char c) {
+        room.changeTile(this, x, y, c);
+    }
+
     // 러너를 이 방에 들어온 칸으로 돌려보냄 (reset()에서 쓰면 "처음부터 다시")
     protected void returnToEntrance() {
         room.returnToEntrance(this);

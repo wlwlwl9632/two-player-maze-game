@@ -56,6 +56,9 @@ public class Protocol {
     // 서버 → 둘 다
     public static final String GIMMICK_CLEAR = "GIMMICK_CLEAR";   // 지금 방의 기믹을 풀었음
     public static final String GIMMICK_FAIL = "GIMMICK_FAIL";     // 지금 방의 기믹에 실패함
+    // 지금 방의 칸 하나가 바뀜 (문 열림 등). 좌표는 지금 방 기준, 글자는 MazeMap의 칸 글자
+    // 바뀐 칸이 있는 방에 다시 들어오면 ROOM 바로 뒤에 다시 보낸다
+    public static final String TILE = "TILE:";                    // TILE:x:y:글자
 
     // 방향
     public static final String UP = "UP";

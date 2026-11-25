@@ -347,6 +347,17 @@ public class RunnerMapView extends JComponent {
                     RoundRectangle2D r = cellRect(x, y, 6);
                     g2.drawLine((int) r.getX(), (int) r.getY(), (int) r.getMaxX(), (int) r.getMaxY());
                     g2.drawLine((int) r.getMaxX(), (int) r.getY(), (int) r.getX(), (int) r.getMaxY());
+                } else if (tile == MazeMap.DOOR) {
+                    // 닫힌 문 (임시 그림: 나무 문짝). 서버가 TILE로 바닥으로 바꾸면 다음 프레임부터 사라진다
+                    g2.setColor(new Color(0x5B4632));
+                    g2.fill(cellRect(x, y, 3));
+                    g2.setColor(new Color(0x2A1F18));
+                    g2.setStroke(new BasicStroke(3f));
+                    RoundRectangle2D r = cellRect(x, y, 3);
+                    for (int i = 1; i <= 3; i++) {
+                        int lx = (int) (r.getX() + r.getWidth() * i / 4);
+                        g2.drawLine(lx, (int) r.getY(), lx, (int) r.getMaxY());
+                    }
                 } else if (tile == MazeMap.EXIT) {
                     g2.setColor(new Color(60, 200, 90, 120));
                     g2.fill(cellRect(x, y, 4));
