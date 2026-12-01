@@ -37,6 +37,46 @@ public class Protocol {
     public static final String GAME_OVER = "GAME_OVER";           // 체력 0
     public static final String GAME_RESET = "GAME_RESET";         // 처음부터 다시 (뒤이어 POS, HP가 온다)
     public static final String CLEAR = "CLEAR";                   // 출구 도착
+    // 방 불 켜기 (스위치 발판)
+    // 클라이언트(러너) → 서버 : 스위치 발판 위에서 Ctrl
+    public static final String LIGHT_ON = "LIGHT_ON";
+    // 서버 → 클라이언트 (둘 다) : 지금 방은 불이 켜져 있음
+    //   LIT:1 방금 스위치를 눌러 켬 (어둠이 천천히 걷힘)
+    //   LIT:0 켜 둔 방에 다시 들어옴 (ROOM 바로 뒤에 옴, 바로 밝음)
+    public static final String LIT = "LIT:";
+    // 열쇠 · 기계 · 잠긴 통로 (방마다 하나씩)
+    // 클라이언트(러너) → 서버 : 열쇠(K)나 기계(M) 위에서 Ctrl
+    public static final String USE = "USE";
+    // 서버 → 클라이언트 (둘 다). 바뀔 때, 그리고 그 물건이 있는 방에 들어올 때 ROOM 바로 뒤에 옴
+    //   KEY:얻었는지(1/0):방금인지(1/0)    GATE:열렸는지(1/0):방금인지(1/0)
+    public static final String KEY = "KEY:";
+    public static final String GATE = "GATE:";
+
+    // 화살 함정 방 (서버 → 클라이언트 둘 다). 러너가 그 방에 있는 동안 바뀔 때마다 보냄
+    // SHIELDS:0110...  방패 블록마다 1(벽) / 0(바닥). 방 파일을 위 → 아래, 왼쪽 → 오른쪽으로 읽은 순서
+    public static final String SHIELDS = "SHIELDS:";
+    // ARROWS:x,y,방향,날아가는중;...  방향 D(아래로) / U(위로), 날아가는중 1 / 예고 0. 화살이 없으면 "ARROWS:"
+    public static final String ARROWS = "ARROWS:";
+    // 관찰자 벽 (gimmick=guard 방)
+    // 관찰자 → 서버 : GUARD_CLICK:x:y  (그 칸에 벽을 세우거나 지움. 판정은 서버)
+    public static final String GUARD_CLICK = "GUARD_CLICK:";
+    // 서버 → 클라이언트 (둘 다) : GUARD:x,y;x,y  지금 세워져 있는 벽 (없으면 "GUARD:")
+    public static final String GUARD = "GUARD:";
+    // 파이어볼 방 (gimmick=fireball)
+    // 관찰자 → 서버 : 왼쪽 Ctrl로 기계 작동 (방의 H · J 블록이 모두 반대로)
+    public static final String TOGGLE = "TOGGLE";
+    // 서버 → 클라이언트 (둘 다) : TOGGLES:0 / TOGGLES:1  (0: H 올라옴 · J 내려감, 1: 반대)
+    //                              TOGGLES:X  번호를 맞혀 블록이 모두 내려감 (더는 바뀌지 않음)
+    public static final String TOGGLES = "TOGGLES:";
+    // 러너 → 서버 : CODE:입력한번호  (번호 기계 N 위에서)
+    public static final String CODE = "CODE:";
+    // 서버 → 클라이언트 (둘 다) : CODE_RESULT:OK (파이어볼 멈춤 · 철창 열림) / CODE_RESULT:WRONG (체력 -1)
+    public static final String CODE_RESULT = "CODE_RESULT:";
+    // 회복 하트 (기믹 방을 풀면 작동시킨 기계 앞에 떨어짐. 러너가 밟고 Ctrl → 체력 +1)
+    // 서버 → 클라이언트 (둘 다) : HEART:x:y (지금 방에 하트가 있음. 떨어질 때 · 그 방에 들어올 때)
+    //                              HEART:TAKEN (방금 주워서 사라짐)
+    // 러너 → 서버 : 하트 위에서 Ctrl은 USE로 보낸다 (열쇠 · 기계와 같음)
+    public static final String HEART = "HEART:";
     // 서버 → 러너
     public static final String BUMP = "BUMP:";                    // BUMP:WALL 또는 BUMP:OBSTACLE
     // 서버 → 관찰자
@@ -52,6 +92,8 @@ public class Protocol {
     // 부딪힌 대상
     public static final String WALL = "WALL";
     public static final String OBSTACLE = "OBSTACLE";
+    public static final String ARROW = "ARROW";                   // BUMP:ARROW 화살 · 파이어볼에 맞음
+    public static final String WRONG = "WRONG";                   // BUMP:WRONG 번호를 틀림
 
     public static final int MAX_HP = 3;                           // 러너 최대 체력
     public static final String FIRST_MAP = "/maps/map1.txt";      // 시작 맵

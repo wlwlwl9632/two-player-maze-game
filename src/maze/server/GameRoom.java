@@ -3,8 +3,10 @@ package maze.server;
 import java.io.IOException;
 import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.Timer;
 import java.util.TimerTask;
 
@@ -41,6 +43,18 @@ public class GameRoom {
     private boolean[][] explored;
     // 방마다의 탐색 기록 ("열,행" → explored). 갔던 방에 다시 들어가면 밝혀 둔 칸이 그대로 보인다
     private final Map<String, boolean[][]> exploredByRoom = new HashMap<>();
+    // 스위치 발판으로 불을 켠 방 ("열,행"). 한 번 켜면 다시 시작할 때까지 계속 켜져 있다
+    private final Set<String> litRooms = new HashSet<>();
+    // 열쇠를 얻은 방 · 문(G)을 연 방 ("열,행"). 다시 시작할 때까지 유지
+    private final Set<String> keysTaken = new HashSet<>();
+    private final Set<String> gatesOpen = new HashSet<>();
+    // 회복 하트: 방 → 떨어진 칸 {x, y}. 주우면 heartsTaken에 들어간다 (다시 시작할 때까지 유지)
+    private final Map<String, int[]> heartsDropped = new HashMap<>();
+    private final Set<String> heartsTaken = new HashSet<>();
+    // 번호를 맞혀 함정을 멈춘 방 ("열,행")
+    private final Set<String> solvedRooms = new HashSet<>();
+    private long lastToggle = 0;        // 관찰자가 마지막으로 기계 블록을 바꾼 시각
+    private static final long TOGGLE_COOLDOWN_MS = 300;
     // 이동을 받는 중인지 (게임 오버 · 탈출 · 상대 퇴장 후에는 false)
     private boolean playing = false;
     // 한 명이라도 나갔는지 (나간 뒤에는 게임을 다시 시작하지 않는다)
@@ -49,6 +63,13 @@ public class GameRoom {
     private long lastHitTime = 0;
     // 게임 오버 후 다시 시작 예약용
     private final Timer resetTimer = new Timer("reset-timer", true);
+    // 화살 함정 (지금 방에 있으면. 없으면 null)
+    private ArrowTrap trap;
+    private static final long TRAP_TICK_MS = 30;
+    private final Timer trapTimer = new Timer("trap-timer", true);
+    private long lastWalkTime = 0;      // 러너가 마지막으로 칸을 옮긴 시각 (함정이 걷는 방향을 노릴 때 사용)
+    private long lastGuardClick = 0;    // 관찰자가 마지막으로 벽을 세우거나 지운 시각 (너무 빠른 조작 막기)
+    private static final long GUARD_COOLDOWN_MS = 250;
 
     public GameRoom(Server server) {
         this.server = server;
@@ -62,6 +83,15 @@ public class GameRoom {
             server.AppendText("맵 불러오기 실패: " + e.getMessage());
             e.printStackTrace();
         }
+        // 함정 방 진행 (러너가 함정 방에 있고 게임 중일 때만 실제로 움직인다)
+        trapTimer.scheduleAtFixedRate(new TimerTask() {
+            @Override
+            public void run() {
+                synchronized (GameRoom.this) {
+                    tickTrap();
+                }
+            }
+        }, TRAP_TICK_MS, TRAP_TICK_MS);
     }
 
     // 접속한 두 플레이어 등록
@@ -164,14 +194,33 @@ public class GameRoom {
         map = world.getStartRoom();
         runnerX = map.getStartX();
         runnerY = map.getStartY();
+        // 테스트용: 서버를 java -Dmaze.start=열,행 ... 으로 켜면 그 방에서 시작 (평소에는 쓰지 않음)
+        int[] test = testStartRoom();
+        if (test != null) {
+            roomX = test[0];
+            roomY = test[1];
+            map = world.getRoom(roomX, roomY);
+            int[] entry = entryCell(map);
+            runnerX = entry[0];
+            runnerY = entry[1];
+            server.AppendText("[테스트] 방 (" + roomX + "," + roomY + ")에서 시작");
+        }
         runnerDir = Protocol.UP;
         hp = Protocol.MAX_HP;
         lastHitTime = 0;
         playing = true;
         // 탐색 기록을 모두 지우고 시작 방부터 (ROOM → EXPLORED → POS 순서)
         exploredByRoom.clear();
+        litRooms.clear();
+        keysTaken.clear();
+        gatesOpen.clear();
+        solvedRooms.clear();
+        heartsDropped.clear();
+        heartsTaken.clear();
         explored = exploredFor(roomX, roomY);
         broadcast(Protocol.ROOM + roomX + ":" + roomY);
+        sendRoomObjects();
+        startTrap();
         revealAround(runnerX, runnerY);
         broadcast(Protocol.POS + runnerX + ":" + runnerY + ":" + runnerDir);
         broadcast(Protocol.HP + hp);
@@ -201,7 +250,10 @@ public class GameRoom {
 
         // 방 밖으로 나가는 이동: 이웃 방이 있으면 그 방으로 들어감
         if (nx < 0 || ny < 0 || nx >= map.getWidth() || ny >= map.getHeight()) {
-            if (enterNeighborRoom(dir, nx, ny)) {
+            // 안 열린 문 칸에 서 있으면 그쪽으로 나갈 수 없다 (gate_oneway 방은 들어올 수는 있다)
+            boolean lockedHere = map.getTile(runnerX, runnerY) == MazeMap.GATE
+                    && !gatesOpen.contains(roomX + "," + roomY);
+            if (!lockedHere && enterNeighborRoom(dir, nx, ny)) {
                 return;
             }
             // 이웃 방이 없으면 벽처럼 막힘 (아래 벽 처리로)
@@ -209,8 +261,9 @@ public class GameRoom {
 
         char tile = map.getTile(nx, ny);
 
-        // 벽: 제자리에서 방향만 바꿈
-        if (tile == MazeMap.WALL) {
+        // 벽, 지금 벽으로 올라와 있는 방패 블록, 아직 안 열린 문: 제자리에서 방향만 바꿈
+        if (tile == MazeMap.WALL || (trap != null && trap.isRaised(nx, ny))
+                || (tile == MazeMap.GATE && !gatesOpen.contains(roomX + "," + roomY))) {
             turn(dir);
             requester.WriteOne(Protocol.BUMP + Protocol.WALL);
             return;
@@ -237,6 +290,7 @@ public class GameRoom {
         }
 
         // 이동 성공
+        lastWalkTime = System.currentTimeMillis();
         runnerX = nx;
         runnerY = ny;
         runnerDir = dir;
@@ -244,11 +298,127 @@ public class GameRoom {
         revealAround(runnerX, runnerY);
         broadcast(Protocol.POS + runnerX + ":" + runnerY + ":" + runnerDir);
 
+        // 날아가는 화살이 있는 칸으로 걸어 들어감
+        if (trap != null && trap.takeArrowAt(runnerX, runnerY)) {
+            broadcast(Protocol.ARROWS + trap.arrowState());
+            hurtRunner(Protocol.ARROW, "화살에 맞음");
+            return;
+        }
+
         // 출구 도착
         if (tile == MazeMap.EXIT) {
             playing = false;
             server.AppendText("러너가 출구에 도착했습니다!");
             broadcast(Protocol.CLEAR);
+        }
+    }
+
+    // 열쇠 · 기계: 러너가 그 칸 위에서 Ctrl을 눌렀을 때 (서버가 다시 확인)
+    public synchronized void handleUse(UserService requester) {
+        if (!playing || map == null || !getRole(requester).equals(Protocol.RUNNER)) {
+            return;
+        }
+        String here = roomX + "," + roomY;
+        int[] heart = heartsDropped.get(here);
+        if (heart != null && !heartsTaken.contains(here) && heart[0] == runnerX && heart[1] == runnerY) {
+            if (hp < Protocol.MAX_HP) {
+                heartsTaken.add(here);
+                hp++;
+                server.AppendText("러너가 하트를 주움. 체력: " + hp);
+                broadcast(Protocol.HEART + "TAKEN");
+                broadcast(Protocol.HP + hp);
+            }
+            return;
+        }
+        char tile = map.getTile(runnerX, runnerY);
+        if (tile == MazeMap.KEY && keysTaken.add(here)) {
+            server.AppendText("러너가 방 (" + here + ")의 열쇠를 얻음");
+            broadcast(Protocol.KEY + "1:1");
+        } else if (tile == MazeMap.MACHINE && keysTaken.contains(here) && gatesOpen.add(here)) {
+            server.AppendText("러너가 기계를 작동: 방 (" + here + ")의 문이 열림");
+            // trap_stop_on_open=1 인 방: 기계를 켜면 함정(화살)도 멈춘다. 다시 들어와도 멈춘 상태
+            if (map.getIntProp("trap_stop_on_open", 0) == 1) {
+                solvedRooms.add(here);
+                if (trap != null) {
+                    trap.stop();
+                }
+                broadcast(Protocol.ARROWS);
+                server.AppendText("방 (" + here + ")의 함정이 멈춤");
+            }
+            broadcast(Protocol.GATE + "1:1");
+            dropHeart();
+        }
+    }
+
+    // 기믹 방을 풀었을 때: 작동시킨 기계(러너가 서 있는 칸) 앞 바닥 칸에 회복 하트를 떨어뜨린다
+    // 아래 · 오른쪽 · 왼쪽 · 위 순서로 처음 만나는 바닥(.) 칸. 방 파일에 heart=x,y 가 있으면 그 칸
+    private void dropHeart() {
+        String here = roomX + "," + roomY;
+        if (map.getProp("gimmick", "").isEmpty() || heartsDropped.containsKey(here)) {
+            return;
+        }
+        int[] cell = null;
+        String fixed = map.getProp("heart", "");
+        if (fixed.contains(",")) {
+            try {
+                cell = new int[] { Integer.parseInt(fixed.split(",")[0].trim()),
+                        Integer.parseInt(fixed.split(",")[1].trim()) };
+            } catch (NumberFormatException e) {
+                cell = null;
+            }
+        }
+        int[][] around = { { 0, 1 }, { 1, 0 }, { -1, 0 }, { 0, -1 } };
+        for (int i = 0; cell == null && i < around.length; i++) {
+            int x = runnerX + around[i][0];
+            int y = runnerY + around[i][1];
+            if (map.getTile(x, y) == MazeMap.FLOOR) {
+                cell = new int[] { x, y };
+            }
+        }
+        if (cell == null) {
+            return;
+        }
+        heartsDropped.put(here, cell);
+        server.AppendText("방 (" + here + ")에 회복 하트가 떨어짐: " + cell[0] + "," + cell[1]);
+        broadcast(Protocol.HEART + cell[0] + ":" + cell[1]);
+    }
+
+    // 방에 들어올 때: 그 방의 열쇠 · 문 상태를 알려 준다 (ROOM 뒤, POS 앞)
+    private void sendRoomObjects() {
+        String here = roomX + "," + roomY;
+        boolean hasKey = false;
+        boolean hasGate = false;
+        for (int y = 0; y < map.getHeight(); y++) {
+            for (int x = 0; x < map.getWidth(); x++) {
+                char t = map.getTile(x, y);
+                hasKey |= (t == MazeMap.KEY);
+                hasGate |= (t == MazeMap.GATE);
+            }
+        }
+        if (hasKey) {
+            broadcast(Protocol.KEY + (keysTaken.contains(here) ? "1" : "0") + ":0");
+        }
+        if (hasGate) {
+            broadcast(Protocol.GATE + (gatesOpen.contains(here) ? "1" : "0") + ":0");
+        }
+        int[] heart = heartsDropped.get(here);
+        if (heart != null && !heartsTaken.contains(here)) {
+            broadcast(Protocol.HEART + heart[0] + ":" + heart[1]);
+        }
+    }
+
+    // 불 켜기: 러너가 스위치 발판 위에서 Ctrl을 눌렀을 때
+    // 서버가 다시 확인한다 (러너인지, 지금 칸이 정말 스위치 발판인지)
+    public synchronized void handleLightOn(UserService requester) {
+        if (!playing || map == null || !getRole(requester).equals(Protocol.RUNNER)) {
+            return;
+        }
+        if (map.getTile(runnerX, runnerY) != MazeMap.SWITCH) {
+            return;
+        }
+        if (litRooms.add(roomX + "," + roomY)) {
+            server.AppendText("방 (" + roomX + "," + roomY + ")에 불이 켜짐");
+            broadcast(Protocol.LIT + "1");
         }
     }
 
@@ -287,6 +457,13 @@ public class GameRoom {
             }
         }
         int[] arrive = to.get(Math.min(index, to.size() - 1));
+        // 이웃 방 쪽 입구가 아직 안 열린 문이면 들어갈 수 없다 (반대편에서도 막힘)
+        // 단 gate_oneway=1 인 방은 들어올 수는 있고, 들어오면 문을 열 때까지 못 나간다
+        if (next.getTile(arrive[0], arrive[1]) == MazeMap.GATE
+                && !gatesOpen.contains(nextRoomX + "," + nextRoomY)
+                && next.getIntProp("gate_oneway", 0) == 0) {
+            return false;
+        }
         int ax = arrive[0];
         int ay = arrive[1];
 
@@ -302,10 +479,57 @@ public class GameRoom {
 
         // ROOM → (관찰자에게) 이 방에서 이미 밝혀 둔 칸 → 새로 밝혀진 칸 → POS
         broadcast(Protocol.ROOM + roomX + ":" + roomY);
+        // 불을 켜 둔 방이면 바로 밝게
+        if (litRooms.contains(roomX + "," + roomY)) {
+            broadcast(Protocol.LIT + "0");
+        }
+        sendRoomObjects();
+        // 함정 방이면 처음부터 다시 (방을 나가면 함정은 멈추고 화살도 사라진다)
+        startTrap();
         resendExplored();
         revealAround(runnerX, runnerY);
         broadcast(Protocol.POS + runnerX + ":" + runnerY + ":" + runnerDir);
         return true;
+    }
+
+    // 테스트용 시작 방 (-Dmaze.start=열,행). 없거나 잘못되었으면 null
+    private int[] testStartRoom() {
+        String v = System.getProperty("maze.start");
+        if (v == null) {
+            return null;
+        }
+        try {
+            String[] p = v.split(",");
+            int rx = Integer.parseInt(p[0].trim());
+            int ry = Integer.parseInt(p[1].trim());
+            return (world.getRoom(rx, ry) != null) ? new int[] { rx, ry } : null;
+        } catch (RuntimeException e) {
+            return null;
+        }
+    }
+
+    // 시작 위치(S)가 없는 방에서 시작할 때 설 칸: 왼쪽 · 위 · 오른쪽 · 아래 순서로 첫 통로에서 한 칸 안쪽
+    // (잠긴 통로 G보다 열린 통로 P를 먼저 고른다)
+    private static int[] entryCell(MazeMap m) {
+        if (m.hasStart()) {
+            return new int[] { m.getStartX(), m.getStartY() };
+        }
+        String[] sides = { Protocol.LEFT, Protocol.UP, Protocol.RIGHT, Protocol.DOWN };
+        int[][] inward = { { 1, 0 }, { 0, 1 }, { -1, 0 }, { 0, -1 } };
+        for (int pass = 0; pass < 2; pass++)
+        for (int i = 0; i < sides.length; i++) {
+            List<int[]> cells = edgeCells(m, sides[i]);
+            if (pass == 0) {
+                cells.removeIf(c -> m.getTile(c[0], c[1]) == MazeMap.GATE);
+            }
+            if (!cells.isEmpty()) {
+                int[] c = cells.get(0);
+                int ix = c[0] + inward[i][0];
+                int iy = c[1] + inward[i][1];
+                return m.isWalkable(ix, iy) ? new int[] { ix, iy } : c;
+            }
+        }
+        return new int[] { 1, 1 };
     }
 
     // 방 가장자리(side 쪽)의 걸을 수 있는 칸 목록. 위 · 아래는 왼쪽부터, 왼쪽 · 오른쪽은 위부터
@@ -391,6 +615,137 @@ public class GameRoom {
         }
     }
 
+    // ---------------- 화살 함정 ----------------
+
+    // 지금 방에 함정이 있으면 새로 시작하고 처음 상태를 보낸다 (ROOM 뒤, POS 앞에서 부름)
+    private void startTrap() {
+        trap = ArrowTrap.createFor(map, System.currentTimeMillis());
+        if (trap != null) {
+            boolean[] changed = new boolean[3];
+            trap.tick(System.currentTimeMillis(), runnerX, runnerY, 0, 0, changed);
+            broadcast(Protocol.SHIELDS + trap.shieldState());
+            broadcast(Protocol.ARROWS + trap.arrowState());
+            if (trap.hasGuard()) {
+                broadcast(Protocol.GUARD + trap.guardState());
+            }
+            if (solvedRooms.contains(roomX + "," + roomY)) {
+                trap.stop();    // 이미 푼 방: 파이어볼 없음
+                broadcast(Protocol.ARROWS);
+            }
+            if (trap.hasToggles()) {
+                broadcast(Protocol.TOGGLES + trap.toggleState());
+            }
+            server.AppendText("함정 방 시작: 방 (" + roomX + "," + roomY + ")");
+        }
+    }
+
+    // trapTimer가 30ms마다 부름 (synchronized (GameRoom.this) 안)
+    private void tickTrap() {
+        if (trap == null || !playing) {
+            return;
+        }
+        boolean[] changed = new boolean[3];
+        long now = System.currentTimeMillis();
+        // 0.4초 안에 좌우로 걸었으면 그 방향을 함정에 알려 준다 (앞질러 쏘기)
+        int walkDx = 0;
+        int walkDy = 0;
+        if (now - lastWalkTime < 400) {
+            walkDx = runnerDir.equals(Protocol.RIGHT) ? 1 : runnerDir.equals(Protocol.LEFT) ? -1 : 0;
+            walkDy = runnerDir.equals(Protocol.DOWN) ? 1 : runnerDir.equals(Protocol.UP) ? -1 : 0;
+        }
+        trap.tick(now, runnerX, runnerY, walkDx, walkDy, changed);
+        if (changed[0]) {
+            broadcast(Protocol.SHIELDS + trap.shieldState());
+        }
+        if (changed[1]) {
+            broadcast(Protocol.ARROWS + trap.arrowState());
+        }
+        if (changed[2]) {
+            hurtRunner(Protocol.ARROW, "화살에 맞음");
+        }
+    }
+
+    // 관찰자가 기계 화면에서 칸을 클릭함: 벽을 세우거나 지운다 (규칙은 ArrowTrap.toggleGuard)
+    public synchronized void handleGuardClick(UserService requester, int x, int y) {
+        if (!playing || trap == null || !trap.hasGuard()
+                || !getRole(requester).equals(Protocol.OBSERVER)) {
+            return;
+        }
+        long now = System.currentTimeMillis();
+        if (now - lastGuardClick < GUARD_COOLDOWN_MS) {
+            return;
+        }
+        if (trap.toggleGuard(x, y, runnerX, runnerY)) {
+            lastGuardClick = now;
+            broadcast(Protocol.GUARD + trap.guardState());
+        }
+    }
+
+    // 관찰자가 왼쪽 Ctrl: 파이어볼 방의 기계 블록(H · J)을 모두 반대로
+    public synchronized void handleToggle(UserService requester) {
+        if (!playing || trap == null || !trap.hasToggles() || trap.isStopped()
+                || !getRole(requester).equals(Protocol.OBSERVER)) {
+            return;
+        }
+        long now = System.currentTimeMillis();
+        if (now - lastToggle < TOGGLE_COOLDOWN_MS) {
+            return;
+        }
+        lastToggle = now;
+        trap.flipToggles();
+        broadcast(Protocol.TOGGLES + trap.toggleState());
+    }
+
+    // 러너가 번호 기계(N) 위에서 번호를 입력함. 맞으면 함정이 멈추고 그 방의 철창이 모두 열린다
+    public synchronized void handleCode(UserService requester, String code) {
+        if (!playing || map == null || !getRole(requester).equals(Protocol.RUNNER)) {
+            return;
+        }
+        String here = roomX + "," + roomY;
+        if (map.getTile(runnerX, runnerY) != MazeMap.CODE_MACHINE || solvedRooms.contains(here)) {
+            return;
+        }
+        String answer = map.getProp("code", "");
+        if (!answer.isEmpty() && answer.equals(code)) {
+            solvedRooms.add(here);
+            gatesOpen.add(here);
+            if (trap != null) {
+                trap.stop();
+            }
+            server.AppendText("러너가 번호를 맞힘: 방 (" + here + ")의 함정이 멈추고 철창이 열림");
+            broadcast(Protocol.ARROWS);
+            if (trap != null && trap.hasToggles()) {
+                broadcast(Protocol.TOGGLES + trap.toggleState());   // TOGGLES:X → 블록 모두 내려감
+            }
+            broadcast(Protocol.CODE_RESULT + "OK");
+            broadcast(Protocol.GATE + "1:1");
+            dropHeart();
+        } else {
+            server.AppendText("러너가 번호를 틀림: " + code);
+            broadcast(Protocol.CODE_RESULT + "WRONG");
+            hurtRunner(Protocol.WRONG, "번호를 틀림");
+        }
+    }
+
+    // 러너가 다침 (화살). 장애물과 같은 무적 시간을 쓴다
+    private void hurtRunner(String what, String log) {
+        long now = System.currentTimeMillis();
+        if (now - lastHitTime < Protocol.HIT_COOLDOWN_MS) {
+            return;
+        }
+        lastHitTime = now;
+        UserService runner = getRunner();
+        if (runner != null) {
+            runner.WriteOne(Protocol.BUMP + what);
+        }
+        hp--;
+        broadcast(Protocol.HP + hp);
+        server.AppendText("러너가 " + log + ". 남은 체력: " + hp);
+        if (hp <= 0) {
+            gameOver();
+        }
+    }
+
     // 체력 0: 게임 오버를 알리고 잠시 뒤 처음부터 다시 시작
     private void gameOver() {
         playing = false;
@@ -433,6 +788,17 @@ public class GameRoom {
                 }
             }
         }
+    }
+
+    // 러너 역할의 플레이어 (없으면 null)
+    private UserService getRunner() {
+        if (Protocol.RUNNER.equals(player1Role)) {
+            return player1;
+        }
+        if (Protocol.RUNNER.equals(player2Role)) {
+            return player2;
+        }
+        return null;
     }
 
     // 관찰자 역할의 플레이어 (없으면 null)
