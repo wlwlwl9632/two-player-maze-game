@@ -50,6 +50,16 @@ public class GameRoom {
     // 게임 오버 후 다시 시작 예약용
     private final Timer resetTimer = new Timer("reset-timer", true);
 
+    // ---- 기믹 ----
+    // 방마다의 기믹 ("열,행" → 기믹). 처음 들어갈 때 만들고, 게임을 다시 시작하면 비운다
+    private final Map<String, Gimmick> gimmicks = new HashMap<>();
+    // 지금 방의 기믹 (기믹이 없는 방이면 null)
+    private Gimmick gimmick;
+    // 러너가 지금 방에 들어온 칸과 방향 (기믹 실패 후 입구로 돌려보낼 때)
+    private int entryX;
+    private int entryY;
+    private String entryDir = Protocol.UP;
+
     public GameRoom(Server server) {
         this.server = server;
         try {
@@ -171,10 +181,15 @@ public class GameRoom {
         // 탐색 기록을 모두 지우고 시작 방부터 (ROOM → EXPLORED → POS 순서)
         exploredByRoom.clear();
         explored = exploredFor(roomX, roomY);
+        // 기믹도 처음 상태로 (지난 판에 풀어 둔 기믹이 남지 않게)
+        gimmicks.clear();
+        // 기믹이 바꾼 칸(열린 문 등)도 모든 방에서 원래대로 (World가 방을 캐시해서 그대로 남아 있음)
+        world.restoreAllTiles();
         broadcast(Protocol.ROOM + roomX + ":" + roomY);
         revealAround(runnerX, runnerY);
         broadcast(Protocol.POS + runnerX + ":" + runnerY + ":" + runnerDir);
         broadcast(Protocol.HP + hp);
+        enterGimmick();
     }
 
     // 러너 이동 요청 처리
@@ -199,6 +214,13 @@ public class GameRoom {
                 return; // 알 수 없는 방향
         }
 
+        // 지금 방의 기믹이 이 이동을 먼저 볼 기회 (예: 5초 공개 중 이동 막기, 가시를 밟으면 실패,
+        // 풀기 전에는 방 밖으로 못 나가게). true면 기믹이 처리했으니 아래 판정은 하지 않는다
+        // 방 밖 좌표도 넘긴다 (그 칸은 getTile이 벽 '#'으로 돌려줌) → 방을 나가는 이동도 막을 수 있다
+        if (gimmick != null && gimmick.onMove(nx, ny, map.getTile(nx, ny))) {
+            return;
+        }
+
         // 방 밖으로 나가는 이동: 이웃 방이 있으면 그 방으로 들어감
         if (nx < 0 || ny < 0 || nx >= map.getWidth() || ny >= map.getHeight()) {
             if (enterNeighborRoom(dir, nx, ny)) {
@@ -209,8 +231,8 @@ public class GameRoom {
 
         char tile = map.getTile(nx, ny);
 
-        // 벽: 제자리에서 방향만 바꿈
-        if (tile == MazeMap.WALL) {
+        // 벽 · 닫힌 문: 제자리에서 방향만 바꿈
+        if (tile == MazeMap.WALL || tile == MazeMap.DOOR) {
             turn(dir);
             requester.WriteOne(Protocol.BUMP + Protocol.WALL);
             return;
@@ -227,12 +249,7 @@ public class GameRoom {
             }
             lastHitTime = now;
             requester.WriteOne(Protocol.BUMP + Protocol.OBSTACLE);
-            hp--;
-            broadcast(Protocol.HP + hp);
-            server.AppendText("러너가 장애물에 부딪힘. 남은 체력: " + hp);
-            if (hp <= 0) {
-                gameOver();
-            }
+            damage("장애물에 부딪힘");
             return;
         }
 
@@ -246,6 +263,7 @@ public class GameRoom {
 
         // 출구 도착
         if (tile == MazeMap.EXIT) {
+            leaveGimmick();
             playing = false;
             server.AppendText("러너가 출구에 도착했습니다!");
             broadcast(Protocol.CLEAR);
@@ -290,6 +308,9 @@ public class GameRoom {
         int ax = arrive[0];
         int ay = arrive[1];
 
+        // 지금 방의 기믹에게 "러너가 나간다"를 알림 (타이머 멈추기 등). 방을 바꾸기 직전에
+        leaveGimmick();
+
         // 지금 방의 탐색 기록은 exploredByRoom에 남아 있으므로 그대로 두고 방을 바꾼다
         roomX = nextRoomX;
         roomY = nextRoomY;
@@ -300,12 +321,221 @@ public class GameRoom {
         explored = exploredFor(roomX, roomY);
         server.AppendText("러너가 방 (" + roomX + "," + roomY + ")로 이동: " + map.getName());
 
-        // ROOM → (관찰자에게) 이 방에서 이미 밝혀 둔 칸 → 새로 밝혀진 칸 → POS
+        // ROOM → 이 방에서 바뀐 칸(TILE) → (관찰자에게) 이미 밝혀 둔 칸 → 새로 밝혀진 칸 → POS
         broadcast(Protocol.ROOM + roomX + ":" + roomY);
+        resendTiles();
         resendExplored();
         revealAround(runnerX, runnerY);
         broadcast(Protocol.POS + runnerX + ":" + runnerY + ":" + runnerDir);
+        // 방 화면이 다 바뀐 뒤에 기믹 시작 (기믹 메시지가 이전 방 화면에 가지 않게)
+        enterGimmick();
         return true;
+    }
+
+    // ---------------- 기믹 ----------------
+
+    // 지금 방(roomX, roomY)의 기믹을 꺼내 onEnter()를 부른다
+    // 처음 들어가는 방이면 맵 파일의 gimmick= 이름으로 새로 만든다
+    // resetMaze, enterNeighborRoom (둘 다 synchronized) 안에서만 불린다
+    private void enterGimmick() {
+        // 들어온 칸을 입구로 기억 (기믹이 없는 방이어도 기억해 둔다)
+        entryX = runnerX;
+        entryY = runnerY;
+        entryDir = runnerDir;
+
+        String name = map.getGimmickName();
+        if (name == null) {
+            gimmick = null;     // 기믹이 없는 방
+            return;
+        }
+        String key = roomX + "," + roomY;
+        gimmick = gimmicks.get(key);
+        if (gimmick == null) {
+            gimmick = Gimmick.create(name, this, map);
+            if (gimmick == null) {
+                server.AppendText("알 수 없는 기믹 이름: " + name + " (" + map.getName() + ")");
+                return;
+            }
+            gimmicks.put(key, gimmick);
+        }
+        gimmick.onEnter();
+    }
+
+    // 러너가 지금 방의 기믹을 떠남: 방을 나갈 때 · 게임 오버 · 출구 도착 · 상대 퇴장
+    // 기믹의 onLeave()를 부른 뒤 "지금 방 기믹"을 비운다
+    // → 비운 뒤에는 isActive()가 false라서, 늦게 도착한 타이머가 sendClue · clear · fail을 불러도 무시된다
+    // synchronized 메서드 안에서만 불린다
+    private void leaveGimmick() {
+        if (gimmick == null) {
+            return;
+        }
+        Gimmick leaving = gimmick;
+        gimmick = null;
+        leaving.onLeave();
+    }
+
+    // 러너의 조사(INSPECT) 처리: 지금 방의 기믹에게 러너 위치 · 방향을 넘긴다
+    // synchronized : 이동(handleMove)과 같은 락 → 조사하는 순간의 위치가 이동 도중에 바뀌지 않는다
+    public synchronized void handleInspect(UserService requester) {
+        if (!playing || map == null) {
+            return;     // 게임 오버 · 탈출 · 상대 퇴장 중에는 무시
+        }
+        // 러너만 조사할 수 있다
+        if (!getRole(requester).equals(Protocol.RUNNER)) {
+            return;
+        }
+        if (gimmick == null) {
+            return;     // 기믹이 없는 방
+        }
+        gimmick.onInspect(runnerX, runnerY, runnerDir);
+    }
+
+    // 러너가 입력한 답(ANSWER) 처리: 지금 방의 기믹에게 넘긴다
+    public synchronized void handleAnswer(UserService requester, String text) {
+        if (!playing || map == null) {
+            return;
+        }
+        if (!getRole(requester).equals(Protocol.RUNNER)) {
+            return;     // 관찰자가 답을 대신 넣을 수는 없다
+        }
+        if (gimmick == null) {
+            return;
+        }
+        // 채팅처럼 정리: 앞뒤 공백 제거, 빈 답은 무시, 너무 길면 자름
+        // strip()은 trim()과 달리 한글 입력기의 전각 공백(U+3000)도 지운다
+        text = text.strip();
+        if (text.isEmpty()) {
+            return;
+        }
+        if (text.length() > Protocol.MAX_ANSWER_LENGTH) {
+            text = text.substring(0, Protocol.MAX_ANSWER_LENGTH);
+        }
+        gimmick.onAnswer(text);
+    }
+
+    // ---- 기믹이 부르는 메서드 (같은 패키지에서만, Gimmick의 sendClue · clear · fail을 통해) ----
+    // from : 부른 기믹. 러너가 지금 있는 방의 기믹일 때만 처리한다
+    //   → 나중에 타이머(라운드 · 제한 시간)를 쓰는 기믹이, 러너가 방을 나간 뒤나
+    //     게임 오버 뒤에 늦게 불러도 엉뚱한 방 · 엉뚱한 판에 알림이 가지 않게
+    // 타이머 스레드에서 불려도 안전하도록 synchronized (같은 스레드면 다시 잡아도 된다)
+
+    // 지금 방의 기믹이고 게임 중인지
+    private boolean isActive(Gimmick from) {
+        return playing && from != null && from == gimmick;
+    }
+
+    // 러너에게만 단서 보내기 (관찰자에게 가면 안 되는 내용)
+    synchronized void sendClue(Gimmick from, String name, String text) {
+        if (!isActive(from)) {
+            return;
+        }
+        UserService runner = getRunner();
+        if (runner != null) {
+            // 이름의 ':'는 받는 쪽이 이름 · 내용을 나누는 기준이라 바꿔 둔다 (내용의 ':'는 그대로 됨)
+            runner.WriteOne(Protocol.CLUE + name.replace(':', ' ') + ":" + text);
+        }
+    }
+
+    // 기믹 전용 메시지 보내기 (예: PREVIEW). 공통 메시지로 안 되는 것만 쓴다
+    synchronized void sendToRunner(Gimmick from, String msg) {
+        if (!isActive(from)) {
+            return;
+        }
+        UserService runner = getRunner();
+        if (runner != null) {
+            runner.WriteOne(msg);
+        }
+    }
+
+    synchronized void broadcastFrom(Gimmick from, String msg) {
+        if (!isActive(from)) {
+            return;
+        }
+        broadcast(msg);
+    }
+
+    // 지금 방의 기믹을 풀었음 (한 번만 알림)
+    synchronized void clearGimmick(Gimmick from) {
+        if (!isActive(from) || from.isCleared()) {
+            return;
+        }
+        from.setCleared();
+        server.AppendText("기믹 성공: " + map.getName());
+        broadcast(Protocol.GIMMICK_CLEAR);
+    }
+
+    // 지금 방의 기믹에 실패함 (이미 푼 기믹은 실패하지 않음)
+    // 규칙: 어느 기믹이든 실패하면 목숨 -1, 살아 있으면 같은 방에서 다시 도전
+    // 보내는 순서: GIMMICK_FAIL → HP → (체력 0이면 GAME_OVER / 아니면 기믹 reset()이 보내는 것)
+    synchronized void failGimmick(Gimmick from) {
+        if (!isActive(from) || from.isCleared()) {
+            return;
+        }
+        server.AppendText("기믹 실패: " + map.getName());
+        broadcast(Protocol.GIMMICK_FAIL);
+        // 게임 오버가 됐으면 여기서 끝 (reset을 부르면 게임 오버 화면 중에 기믹 메시지가 나간다)
+        if (!damage("기믹 실패")) {
+            return;
+        }
+        // 다시 도전할 수 있게 기믹을 처음 상태로 (정답 새로 뽑기, 러너를 입구로 등은 기믹마다)
+        from.reset();
+    }
+
+    // 지금 방의 칸 하나를 바꾸고 두 플레이어에게 알림 (문 열기, 가시 솟기 등)
+    // 바닥 계열 글자(. D X E 등)끼리만 바꾼다 (벽 · 통로는 러너 배경 그림이 안 바뀜, MazeMap 주석 참고)
+    synchronized void changeTile(Gimmick from, int x, int y, char c) {
+        if (!isActive(from)) {
+            return;
+        }
+        if (x < 0 || y < 0 || x >= map.getWidth() || y >= map.getHeight()) {
+            return;
+        }
+        char now = map.getTile(x, y);
+        if (now == c) {
+            return;     // 이미 그 글자면 보낼 필요 없음
+        }
+        // 벽 · 통로는 러너 배경 그림이 안 바뀌므로 바꾸지 않는다 (판정과 그림이 어긋남)
+        // ':'는 메시지를 나누는 글자라 칸 글자로 쓸 수 없다
+        // → 기믹을 잘못 짰을 때 조용히 어긋나지 않고 서버 창에서 바로 알 수 있게 거부 + 기록
+        if (now == MazeMap.WALL || now == MazeMap.PASSAGE
+                || c == MazeMap.WALL || c == MazeMap.PASSAGE || c == ':') {
+            server.AppendText("칸 바꾸기 거부 (" + x + "," + y + ") '" + now + "' → '" + c
+                    + "': 벽 · 통로는 바꿀 수 없음 (" + map.getName() + ")");
+            return;
+        }
+        map.setTile(x, y, c);
+        broadcast(Protocol.TILE + x + ":" + y + ":" + c);
+    }
+
+    // 다시 들어온 방: 클라이언트도 바뀐 칸을 들고 있지만, 늦게 접속하거나 어긋났을 때를 위해
+    // 원래와 다른 칸을 모두 다시 보낸다 (같은 글자를 또 받아도 결과는 같다)
+    private void resendTiles() {
+        for (int y = 0; y < map.getHeight(); y++) {
+            for (int x = 0; x < map.getWidth(); x++) {
+                char now = map.getTile(x, y);
+                if (now != map.getOriginalTile(x, y)) {
+                    broadcast(Protocol.TILE + x + ":" + y + ":" + now);
+                }
+            }
+        }
+    }
+
+    // 러너를 이 방에 들어온 칸(입구)으로 돌려보냄 (가시방처럼 처음부터 다시 하는 기믹용)
+    synchronized void returnToEntrance(Gimmick from) {
+        if (!isActive(from)) {
+            return;
+        }
+        runnerX = entryX;
+        runnerY = entryY;
+        runnerDir = entryDir;
+        // 한 칸보다 멀리 옮기므로 러너 화면은 걷지 않고 바로 옮겨 놓는다 (RunnerMapView.setRunner)
+        revealAround(runnerX, runnerY);
+        broadcast(Protocol.POS + runnerX + ":" + runnerY + ":" + runnerDir);
+    }
+
+    // 기믹이 서버 창에 기록을 남길 때 사용
+    void log(String msg) {
+        server.AppendText(msg);
     }
 
     // 방 가장자리(side 쪽)의 걸을 수 있는 칸 목록. 위 · 아래는 왼쪽부터, 왼쪽 · 오른쪽은 위부터
@@ -367,6 +597,20 @@ public class GameRoom {
         }
     }
 
+    // 체력 -1 (장애물 · 기믹 실패가 함께 쓴다)
+    // 체력을 알리고, 0이 되면 게임 오버. 아직 살아 있으면 true
+    // synchronized 메서드(handleMove, failGimmick) 안에서만 불린다
+    private boolean damage(String reason) {
+        hp--;
+        broadcast(Protocol.HP + hp);
+        server.AppendText("러너 체력 -1 (" + reason + "). 남은 체력: " + hp);
+        if (hp <= 0) {
+            gameOver();
+            return false;
+        }
+        return true;
+    }
+
     // 제자리에서 바라보는 방향만 바꿔 알림
     private void turn(String dir) {
         if (!dir.equals(runnerDir)) {
@@ -382,6 +626,7 @@ public class GameRoom {
             return;     // 이미 처리함
         }
         playerLeft = true;
+        leaveGimmick();     // 기믹 타이머 등 멈춤
         playing = false;    // 남은 러너가 보내는 MOVE는 이제 무시됨
         server.AppendText(leaver.getPlayerName() + " 연결 종료 → 게임을 멈춥니다.");
 
@@ -393,6 +638,7 @@ public class GameRoom {
 
     // 체력 0: 게임 오버를 알리고 잠시 뒤 처음부터 다시 시작
     private void gameOver() {
+        leaveGimmick();     // 기믹 타이머 등 멈춤 (3초 뒤 resetMaze가 기믹을 모두 새로 만든다)
         playing = false;
         server.AppendText("게임 오버! 잠시 후 다시 시작합니다.");
         broadcast(Protocol.GAME_OVER);
@@ -441,6 +687,17 @@ public class GameRoom {
             return player1;
         }
         if (Protocol.OBSERVER.equals(player2Role)) {
+            return player2;
+        }
+        return null;
+    }
+
+    // 러너 역할의 플레이어 (없으면 null)
+    private UserService getRunner() {
+        if (Protocol.RUNNER.equals(player1Role)) {
+            return player1;
+        }
+        if (Protocol.RUNNER.equals(player2Role)) {
             return player2;
         }
         return null;

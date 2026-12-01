@@ -102,6 +102,13 @@ public class World {
         return map;
     }
 
+    // 읽어 둔 모든 방의 바뀐 칸을 되돌림 (게임을 처음부터 다시 할 때. 서버 · 클라이언트 둘 다)
+    public synchronized void restoreAllTiles() {
+        for (MazeMap map : loaded.values()) {
+            map.restoreTiles();
+        }
+    }
+
     public int getStartRoomX() {
         return startRoomX;
     }

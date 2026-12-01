@@ -24,23 +24,34 @@ public class MazeMap {
     public static final char VORTEX = 'V';
     public static final char OBSTACLE = 'X';
     public static final char EXIT = 'E';
+    public static final char DOOR = 'D';     // 닫힌 문 (벽처럼 막힘. 기믹을 풀면 서버가 TILE로 바닥으로 바꿈)
+    public static final char LEVER = 'L';    // 레버 (바닥처럼 지나감. 그 칸에서 조사하면 기믹이 판정)
 
-    private final char[][] tiles;   // tiles[y][x]
+    private final char[][] tiles;   // tiles[y][x]. 기믹이 setTile로 바꿀 수 있다
+    private final char[][] original; // 파일에서 읽은 그대로 (restoreTiles로 되돌릴 때)
     private final int width;
     private final int height;
     private final int startX;
     private final int startY;
     private final String imagePath;
     private final String name;      // 맵 파일 경로 (방을 구분하는 이름)
+    private final String gimmickName; // 이 방의 기믹 이름 (gimmick= 줄, 없으면 null)
 
-    private MazeMap(String name, char[][] tiles, int startX, int startY, String imagePath) {
+    private MazeMap(String name, char[][] tiles, int startX, int startY,
+            String imagePath, String gimmickName) {
         this.name = name;
         this.tiles = tiles;
+        // 원래 칸을 따로 복사해 둔다 (같은 배열을 가리키면 setTile이 원본까지 바꿔 버림)
+        this.original = new char[tiles.length][];
+        for (int y = 0; y < tiles.length; y++) {
+            this.original[y] = tiles[y].clone();
+        }
         this.height = tiles.length;
         this.width = tiles[0].length;
         this.startX = startX;
         this.startY = startY;
         this.imagePath = imagePath;
+        this.gimmickName = gimmickName;
     }
 
     // 클래스패스에서 맵 파일 읽기 (예: "/maps/map1.txt")
@@ -51,6 +62,7 @@ public class MazeMap {
         }
 
         String imagePath = null;
+        String gimmickName = null;
         List<String> rows = new ArrayList<>();
         try (BufferedReader reader = new BufferedReader(
                 new InputStreamReader(in, StandardCharsets.UTF_8))) {
@@ -63,6 +75,11 @@ public class MazeMap {
                 }
                 if (line.startsWith("image=")) {
                     imagePath = line.substring("image=".length()).trim();
+                    continue;
+                }
+                // 기믹 이름 (예: gimmick=test). 칸 줄로 읽히지 않도록 rows.add보다 먼저 거른다
+                if (line.startsWith("gimmick=")) {
+                    gimmickName = line.substring("gimmick=".length()).trim();
                     continue;
                 }
                 rows.add(line);
@@ -96,7 +113,7 @@ public class MazeMap {
             }
         }
         // 시작 위치(S)는 시작 방에만 있다. 다른 방은 없어도 된다 (getStartX() == -1)
-        return new MazeMap(resourcePath, tiles, startX, startY, imagePath);
+        return new MazeMap(resourcePath, tiles, startX, startY, imagePath, gimmickName);
     }
 
     // 맵 밖은 벽으로 취급
@@ -110,7 +127,35 @@ public class MazeMap {
     // 걸어서 들어갈 수 있는 칸인지
     public boolean isWalkable(int x, int y) {
         char t = getTile(x, y);
-        return t != WALL && t != OBSTACLE;
+        return t != WALL && t != OBSTACLE && t != DOOR;
+    }
+
+    // ---------------- 칸 바꾸기 (기믹: 문 열기, 가시 솟기 등) ----------------
+    // 주의: World가 방을 캐시해서 같은 객체를 계속 쓰므로, 바꾼 칸은 restoreTiles() 전까지 남는다
+    // 주의: 러너 배경 그림(RoomImages)은 처음 그린 그림을 캐시한다. 그래서 벽(#) · 통로(P)로 바꾸거나
+    //       벽 · 통로를 다른 것으로 바꾸면 그림이 안 바뀐다. 바닥 계열 글자(. D X E 등)끼리만 바꾼다
+
+    // (x, y) 칸을 c로 바꿈. 맵 밖이면 아무것도 안 함
+    public void setTile(int x, int y, char c) {
+        if (x < 0 || y < 0 || x >= width || y >= height) {
+            return;
+        }
+        tiles[y][x] = c;
+    }
+
+    // 파일에서 읽었을 때의 칸 (바뀌었는지 비교할 때)
+    public char getOriginalTile(int x, int y) {
+        if (x < 0 || y < 0 || x >= width || y >= height) {
+            return WALL;
+        }
+        return original[y][x];
+    }
+
+    // 바꾼 칸을 모두 파일에서 읽은 그대로 되돌림 (게임을 처음부터 다시 할 때)
+    public void restoreTiles() {
+        for (int y = 0; y < height; y++) {
+            System.arraycopy(original[y], 0, tiles[y], 0, width);
+        }
     }
 
     public int getWidth() {
@@ -142,5 +187,10 @@ public class MazeMap {
     // 배경 그림 경로 (없으면 null. 그림이 없는 방은 칸 그림을 이어 붙여 그린다)
     public String getImagePath() {
         return imagePath;
+    }
+
+    // 이 방의 기믹 이름 (기믹이 없는 방이면 null)
+    public String getGimmickName() {
+        return gimmickName;
     }
 }
