@@ -433,6 +433,11 @@ public class ClientView extends JFrame {
         }
         else if (msg.equals(Protocol.GAME_RESET)) {
             chatPanel.appendSystem("처음부터 다시 시작합니다.");
+            // 기믹이 바꾼 칸(열린 문 등)을 모든 방에서 원래대로 (서버도 같은 때 되돌림)
+            World w = getWorld();
+            if (w != null) {
+                w.restoreAllTiles();
+            }
             if (view() != null) {
                 view().onReset();
             }
@@ -448,6 +453,46 @@ public class ClientView extends JFrame {
             if (view() != null) {
                 view().onClear();
             }
+        }
+
+        // 기믹 단서 (CLUE:이름:내용, 러너만 받음)
+        // 지금은 상호작용 칸에 보여 준다 (나중에 대화상자가 생기면 그쪽으로)
+        else if (msg.startsWith(Protocol.CLUE)) {
+            // 내용에 ':'가 있어도 잘리지 않도록 최대 3조각
+            String[] data = msg.split(":", 3);
+            if (data.length == 3 && runnerScreen != null) {
+                runnerScreen.addInteraction("[조사]", data[1], data[2], false);
+            }
+        }
+
+        // 지금 방의 칸이 바뀜 (TILE:x:y:글자, 둘 다 받음). 예: 기믹을 풀어 문이 열림
+        // 이 클라이언트의 방 객체(World 캐시)를 바꾼다. 러너 화면은 매 프레임 칸을 읽어 그리므로 바로 보인다
+        else if (msg.startsWith(Protocol.TILE)) {
+            String[] data = msg.split(":");
+            if (data.length == 4 && data[3].length() == 1) {
+                MazeMap room = currentRoom();
+                if (room != null) {
+                    room.setTile(Integer.parseInt(data[1]), Integer.parseInt(data[2]), data[3].charAt(0));
+                }
+            }
+        }
+
+        // 지금 방의 기믹 성공 · 실패 (둘 다 받음)
+        else if (msg.equals(Protocol.GIMMICK_CLEAR)) {
+            chatPanel.appendSystem("기믹을 풀었습니다!");
+            if (runnerScreen != null) {
+                runnerScreen.onGimmickClear();
+            }
+        }
+
+        // 기억 가시방: n초 동안 방 전체 공개 (PREVIEW:n, 러너만 받음)
+        else if (msg.startsWith(Protocol.PREVIEW)) {
+            if (runnerScreen != null) {
+                runnerScreen.onPreview(Integer.parseInt(msg.substring(Protocol.PREVIEW.length())));
+            }
+        }
+        else if (msg.equals(Protocol.GIMMICK_FAIL)) {
+            chatPanel.appendSystem("기믹에 실패했습니다.");
         }
 
         // 상대방 연결 종료

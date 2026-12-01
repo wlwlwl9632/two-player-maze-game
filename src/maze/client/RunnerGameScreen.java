@@ -266,6 +266,16 @@ public class RunnerGameScreen extends JPanel {
         mapView.setMap(newMap);
     }
 
+    // 기억 가시방: n초 동안 방 전체를 보여 준 뒤 어둡게 (PREVIEW:n)
+    public void onPreview(int seconds) {
+        mapView.startPreview(seconds);
+    }
+
+    // 지금 방 기믹을 풀었음: 어두운 시야 등 기믹 효과를 끝냄 (GIMMICK_CLEAR)
+    public void onGimmickClear() {
+        mapView.endDarkRoom();
+    }
+
     public void onPos(int x, int y, String dir) {
         runnerX = x;
         runnerY = y;
@@ -280,6 +290,10 @@ public class RunnerGameScreen extends JPanel {
         if (controlsLocked || runnerX < 0) {
             return;
         }
+        // 기믹 판정용으로 서버에도 알린다 (서버가 지금 방의 기믹에게 넘김)
+        // 아래의 고정된 조사 문구(낡은 포탈 등)는 지금처럼 이 화면에서 바로 보여 준다
+        network.send(Protocol.INSPECT);
+
         // 회복 하트 (기믹 방을 풀면 기계 앞에 떨어짐)
         if (mapView.isHeartAt(runnerX, runnerY)) {
             if (lastHp >= Protocol.MAX_HP) {

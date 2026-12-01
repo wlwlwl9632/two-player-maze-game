@@ -83,6 +83,26 @@ public class Protocol {
     // 러너 주변 1칸 중 새로 밝혀진 칸 (한 칸에 한 번만, POS보다 먼저 보냄)
     public static final String EXPLORED = "EXPLORED:";            // EXPLORED:x:y
 
+    // 기믹
+    // 클라이언트(러너) → 서버
+    // 왼쪽 Ctrl로 조사. 좌표는 보내지 않는다 (서버가 아는 러너 위치 · 방향으로 판정)
+    public static final String INSPECT = "INSPECT";
+    // 러너가 기믹에 답을 입력 (받아쓰기 문장, 쪽지 계산 답 등)
+    public static final String ANSWER = "ANSWER:";                // ANSWER:내용
+    public static final int MAX_ANSWER_LENGTH = 100;              // 답 최대 글자 수
+    // 서버 → 러너만 (관찰자에게 보내면 안 되는 단서. 판마다 바뀌는 정답이 들어갈 수 있다)
+    // 이름에는 ':'를 쓰지 않는다 (서버가 공백으로 바꿔 보냄). 내용에는 ':'가 있어도 된다 (받는 쪽에서 3조각으로 나눔)
+    public static final String CLUE = "CLUE:";                    // CLUE:이름:내용
+    // 서버 → 둘 다
+    public static final String GIMMICK_CLEAR = "GIMMICK_CLEAR";   // 지금 방의 기믹을 풀었음
+    public static final String GIMMICK_FAIL = "GIMMICK_FAIL";     // 지금 방의 기믹에 실패함
+    // 지금 방의 칸 하나가 바뀜 (문 열림 등). 좌표는 지금 방 기준, 글자는 MazeMap의 칸 글자
+    // 바뀐 칸이 있는 방에 다시 들어오면 ROOM 바로 뒤에 다시 보낸다
+    public static final String TILE = "TILE:";                    // TILE:x:y:글자
+    // 서버 → 러너만: 지금 방 전체를 n초 동안 보여 준 뒤, 그 방에서는 시야를 아주 좁게 (기억 가시방)
+    // 보여 주는 동안 이동은 서버가 막는다. 기믹을 풀면(GIMMICK_CLEAR) · 방을 옮기면(ROOM) 시야가 원래대로
+    public static final String PREVIEW = "PREVIEW:";              // PREVIEW:초
+
     // 방향
     public static final String UP = "UP";
     public static final String DOWN = "DOWN";

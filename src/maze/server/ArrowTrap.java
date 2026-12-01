@@ -156,10 +156,14 @@ public class ArrowTrap {
         }
     }
 
+    // 이 클래스가 처리하는 gimmick= 이름인지 (그 밖의 이름은 GameRoom의 Gimmick 틀이 처리)
+    public static boolean handles(String gimmickName) {
+        return gimmickName.equals("arrows") || gimmickName.equals("guard") || gimmickName.equals("fireball");
+    }
+
     // 방 파일에 화살 함정이 있으면 만든다 (없으면 null)
     public static ArrowTrap createFor(MazeMap map, long now) {
-        String g = map.getProp("gimmick", "");
-        if (!g.equals("arrows") && !g.equals("guard") && !g.equals("fireball")) {
+        if (!handles(map.getProp("gimmick", ""))) {
             return null;
         }
         return new ArrowTrap(map, now);

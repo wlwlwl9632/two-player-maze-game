@@ -110,22 +110,34 @@ public class UserService extends Thread {
                     .toUpperCase(Locale.ROOT);
             room.handleMove(this, dir);
         }
-        // 스위치 발판 위에서 불 켜기 요청
+        // 러너 조사 요청 (기믹에게 넘김)
+        else if (msg.equals(Protocol.INSPECT)) {
+            room.handleInspect(this);
+        }
+        // 러너가 기믹에 입력한 답 (기믹에게 넘김)
+        else if (msg.startsWith(Protocol.ANSWER)) {
+            String text = msg.substring(Protocol.ANSWER.length());
+            room.handleAnswer(this, text);
+        }
+        // 관찰자 벽 방: 칸 클릭
         else if (msg.startsWith(Protocol.GUARD_CLICK)) {
             String[] xy = msg.substring(Protocol.GUARD_CLICK.length()).split(":");
             if (xy.length == 2) {
                 room.handleGuardClick(this, Integer.parseInt(xy[0].trim()), Integer.parseInt(xy[1].trim()));
             }
         }
+        // 파이어볼 방: 관찰자 기계 작동 · 번호 입력
         else if (msg.equals(Protocol.TOGGLE)) {
             room.handleToggle(this);
         }
         else if (msg.startsWith(Protocol.CODE)) {
             room.handleCode(this, msg.substring(Protocol.CODE.length()).trim());
         }
+        // 열쇠 · 기계 · 하트
         else if (msg.equals(Protocol.USE)) {
             room.handleUse(this);
         }
+        // 스위치 발판 위에서 불 켜기 요청
         else if (msg.equals(Protocol.LIGHT_ON)) {
             room.handleLightOn(this);
         }
@@ -144,10 +156,11 @@ public class UserService extends Thread {
             // 역할을 붙여 두 플레이어에게 전달하는 일은 GameRoom이 담당
             room.handleChat(this, text);
         } else {
-            // 역할 선택 이외의 메시지는 상대방에게 전달
-            if (peer != null) {
-                peer.WriteOne(msg);
-            }
+            // 모르는 메시지는 버리고 서버 창에만 남긴다
+            // (예전에는 상대에게 그대로 전달했는데, 그러면 분기를 하나 빠뜨린 메시지가
+            //  관찰자에게 새도 오류가 나지 않아 알아채기 어렵다. 지금 클라이언트가 보내는
+            //  CHAT · ROLE_SELECT · MOVE · INSPECT · ANSWER는 모두 위에서 처리한다)
+            server.AppendText(playerName + " 알 수 없는 메시지 무시: " + msg);
         }
     }
 }
