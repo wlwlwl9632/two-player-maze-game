@@ -821,6 +821,15 @@ public class GameRoom {
         server.AppendText(msg);
     }
 
+    // 러너가 지금 서 있는 칸 (기믹이 "발밑"을 판정할 때. 서버가 아는 위치가 기준)
+    int getRunnerX() {
+        return runnerX;
+    }
+
+    int getRunnerY() {
+        return runnerY;
+    }
+
     // 방 가장자리(side 쪽)의 걸을 수 있는 칸 목록. 위 · 아래는 왼쪽부터, 왼쪽 · 오른쪽은 위부터
     private static List<int[]> edgeCells(MazeMap m, String side) {
         List<int[]> cells = new ArrayList<>();

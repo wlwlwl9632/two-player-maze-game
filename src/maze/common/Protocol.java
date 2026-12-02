@@ -115,6 +115,10 @@ public class Protocol {
     public static final String MG_STOP = "STOP";
     public static final String MG_ROULETTE = "ROULETTE";          // 타이밍형: 룰렛 777. 내용 = 1배 속도(ms) → ANSWER:칸번호:그림 (1부터)
                                                                   //   MINIGAME_UPDATE:속도 → 안 멈춘 칸 속도만 바뀜 (해킹)
+    // 색 바닥 (서버 → 러너, 5번 동물 색 바닥): COLORS:줄0:줄1:… 줄마다 칸 하나에 숫자 한 글자
+    //   0 색 없음 · 1 빨강 · 2 파랑 · 3 초록 · 4 검정 · 5 흰색.  "COLORS:"만 오면 색을 모두 지움
+    public static final String COLORS = "COLORS:";
+    public static final String[] FLOOR_COLOR_NAMES = { "", "빨강", "파랑", "초록", "검정", "흰색" };
     // 지금 방의 칸 하나가 바뀜 (문 열림 등). 좌표는 지금 방 기준, 글자는 MazeMap의 칸 글자
     // 바뀐 칸이 있는 방에 다시 들어오면 ROOM 바로 뒤에 다시 보낸다
     public static final String TILE = "TILE:";                    // TILE:x:y:글자

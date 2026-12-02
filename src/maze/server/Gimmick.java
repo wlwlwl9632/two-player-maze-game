@@ -95,6 +95,15 @@ public abstract class Gimmick {
         room.changeTile(this, x, y, c);
     }
 
+    // 러너가 지금 서 있는 칸 (서버가 아는 위치. 예: 시간이 다 됐을 때 발밑 색 판정)
+    protected int getRunnerX() {
+        return room.getRunnerX();
+    }
+
+    protected int getRunnerY() {
+        return room.getRunnerY();
+    }
+
     // 러너를 이 방에 들어온 칸으로 돌려보냄 (reset()에서 쓰면 "처음부터 다시")
     protected void returnToEntrance() {
         room.returnToEntrance(this);
@@ -293,6 +302,8 @@ public abstract class Gimmick {
                 return new StopwatchGimmick(room, map);
             case "roulette":
                 return new RouletteGimmick(room, map);
+            case "color_floor":
+                return new ColorFloorGimmick(room, map);
             default:
                 return null;
         }

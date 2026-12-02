@@ -154,6 +154,7 @@ public class RunnerMapView extends JComponent {
         togglePhase = 0;
         togglesOff = false;
         heartX = -1;
+        floorColors = null;     // 색 바닥은 그 방에서만 (지형주)
         // 화살 · 관찰자 벽 · 파이어볼 방은 어둡지 않게 (함정을 보고 피해야 하므로 처음부터 밝다)
         // (기억 가시방처럼 어둠이 중요한 다른 기믹 방은 그대로 어둡다)
         String gimmickName = newMap.getProp("gimmick", "");
@@ -503,6 +504,7 @@ public class RunnerMapView extends JComponent {
             drawTiles(g2);
         }
         drawSpecialTiles(g2);
+        drawFloorColors(g2);
         drawGuard(g2);
         drawHeart(g2);
         drawHover(g2);
@@ -851,6 +853,56 @@ public class RunnerMapView extends JComponent {
     }
 
     // 관찰자 화면: 마우스가 올라간 칸 테두리
+    // ---- 색 바닥 (5번 동물 색 바닥, 지형주) ----
+    // 서버가 COLORS로 칸마다 색 번호를 보냄 (1 빨강 · 2 파랑 · 3 초록 · 4 검정 · 5 흰색, 0 = 색 없음)
+    // 색약이어도 구분되게 칸 구석에 색 이름 첫 글자를 같이 그린다
+    private static final Color[] FLOOR_COLORS = {
+            null, new Color(220, 60, 60), new Color(60, 110, 235), new Color(60, 180, 85),
+            new Color(15, 15, 18), new Color(245, 245, 245) };
+    private int[][] floorColors = null;   // [y][x], 없으면 null
+
+    // "12345:00110:…" → 칸마다 숫자. 빈 글이면 지움
+    public void setFloorColors(String rows) {
+        if (rows == null || rows.isEmpty()) {
+            floorColors = null;
+        } else {
+            String[] lines = rows.split(":");
+            floorColors = new int[lines.length][];
+            for (int y = 0; y < lines.length; y++) {
+                floorColors[y] = new int[lines[y].length()];
+                for (int x = 0; x < lines[y].length(); x++) {
+                    int c = lines[y].charAt(x) - '0';
+                    floorColors[y][x] = (c >= 1 && c < FLOOR_COLORS.length) ? c : 0;
+                }
+            }
+        }
+        repaint();
+    }
+
+    private void drawFloorColors(Graphics2D g2) {
+        if (floorColors == null) {
+            return;
+        }
+        g2.setFont(Theme.font(Font.BOLD, 13));
+        for (int y = 0; y < floorColors.length; y++) {
+            for (int x = 0; x < floorColors[y].length; x++) {
+                int c = floorColors[y][x];
+                if (c == 0) {
+                    continue;
+                }
+                int px = (int) Math.round(x * cellW);
+                int py = (int) Math.round(y * cellH);
+                int cw = (int) Math.round(cellW);
+                int ch = (int) Math.round(cellH);
+                Color col = FLOOR_COLORS[c];
+                g2.setColor(new Color(col.getRed(), col.getGreen(), col.getBlue(), 170));
+                g2.fillRect(px + 2, py + 2, cw - 4, ch - 4);
+                g2.setColor(c == 5 ? Color.DARK_GRAY : Color.WHITE);
+                g2.drawString(Protocol.FLOOR_COLOR_NAMES[c].substring(0, 1), px + 6, py + 18);
+            }
+        }
+    }
+
     private void drawHover(Graphics2D g2) {
         if (guardClick == null || hoverX < 0) {
             return;

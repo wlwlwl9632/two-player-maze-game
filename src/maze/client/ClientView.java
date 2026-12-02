@@ -463,6 +463,13 @@ public class ClientView extends JFrame {
             }
         }
 
+        // 색 바닥 (러너만 받음, 5번 동물 색 바닥). "COLORS:"만 오면 지움
+        else if (msg.startsWith(Protocol.COLORS)) {
+            if (runnerScreen != null) {
+                runnerScreen.onColors(msg.substring(Protocol.COLORS.length()));
+            }
+        }
+
         // 러너 미니게임 창 (러너만 받음)
         else if (msg.startsWith(Protocol.MINIGAME_UPDATE)) {
             if (runnerScreen != null) {
