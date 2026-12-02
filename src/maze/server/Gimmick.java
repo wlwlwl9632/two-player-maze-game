@@ -304,6 +304,8 @@ public abstract class Gimmick {
                 return new RouletteGimmick(room, map);
             case "color_floor":
                 return new ColorFloorGimmick(room, map);
+            case "note_calc":
+                return new NoteCalcGimmick(room, map);
             default:
                 return null;
         }

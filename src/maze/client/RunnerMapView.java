@@ -766,6 +766,22 @@ public class RunnerMapView extends JComponent {
                     g2.setColor(new Color(90, 200, 255, (int) (120 + 100 * glow)));
                     g2.fillRoundRect((int) (r.getX() + r.getWidth() * 0.18), (int) (r.getY() + r.getHeight() * 0.18),
                             (int) (r.getWidth() * 0.64), (int) (r.getHeight() * 0.42), 6, 6);
+                } else if (tile == MazeMap.NOTE) {
+                    // 쪽지 (임시 그림: 접힌 종이 한 장, 지형주). 색은 조사해야 알 수 있게 모두 같은 그림
+                    RoundRectangle2D r = cellRect(x, y, 0);
+                    int cx = (int) r.getCenterX();
+                    int cy = (int) r.getCenterY();
+                    int[] px = { cx - 11, cx + 5, cx + 11, cx + 11, cx - 11 };
+                    int[] py = { cy - 13, cy - 13, cy - 7, cy + 13, cy + 13 };
+                    g2.setColor(new Color(0xE8DFC8));
+                    g2.fillPolygon(px, py, 5);
+                    g2.setColor(new Color(0x8C7B5A));
+                    g2.setStroke(new BasicStroke(1.5f));
+                    g2.drawPolygon(px, py, 5);
+                    g2.drawLine(cx + 5, cy - 13, cx + 5, cy - 7);
+                    g2.drawLine(cx + 5, cy - 7, cx + 11, cy - 7);
+                    g2.drawLine(cx - 6, cy - 2, cx + 6, cy - 2);   // 글씨 줄
+                    g2.drawLine(cx - 6, cy + 4, cx + 6, cy + 4);
                 } else if (tile == MazeMap.DOOR) {
                     // 닫힌 문 (임시 그림: 나무 문짝). 서버가 TILE로 바닥으로 바꾸면 다음 프레임부터 사라진다
                     g2.setColor(new Color(0x5B4632));
