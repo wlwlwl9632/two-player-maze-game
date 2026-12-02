@@ -492,6 +492,14 @@ public class ClientView extends JFrame {
             }
         }
 
+        // 현상수배 포스터 (WANTED:번호, 관찰자만 받음. 0 = 수배자 없음)
+        else if (msg.startsWith(Protocol.WANTED)) {
+            String[] data = msg.split(":");
+            if (data.length == 2 && observerScreen != null) {
+                observerScreen.onWanted(Integer.parseInt(data[1]));
+            }
+        }
+
         // 지금 방의 칸이 바뀜 (TILE:x:y:글자, 둘 다 받음). 예: 기믹을 풀어 문이 열림
         // 이 클라이언트의 방 객체(World 캐시)를 바꾼다. 러너 화면은 매 프레임 칸을 읽어 그리므로 바로 보인다
         else if (msg.startsWith(Protocol.TILE)) {

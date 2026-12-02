@@ -93,6 +93,9 @@ public class Protocol {
     // 서버 → 러너만 (관찰자에게 보내면 안 되는 단서. 판마다 바뀌는 정답이 들어갈 수 있다)
     // 이름에는 ':'를 쓰지 않는다 (서버가 공백으로 바꿔 보냄). 내용에는 ':'가 있어도 된다 (받는 쪽에서 3조각으로 나눔)
     public static final String CLUE = "CLUE:";                    // CLUE:이름:내용
+    // 서버 → 관찰자만: 현상수배 포스터 그림 (기믹 11번). 그림 = /images/wanted/man번호.png, 0 = 수배자 없음
+    // 11번 방에 들어올 때 · 실패로 다시 뽑을 때 보냄. 게임 오버(GAME_RESET) 때는 관찰자가 스스로 0으로
+    public static final String WANTED = "WANTED:";                // WANTED:번호
     // 서버 → 둘 다
     public static final String GIMMICK_CLEAR = "GIMMICK_CLEAR";   // 지금 방의 기믹을 풀었음
     public static final String GIMMICK_FAIL = "GIMMICK_FAIL";     // 지금 방의 기믹에 실패함
