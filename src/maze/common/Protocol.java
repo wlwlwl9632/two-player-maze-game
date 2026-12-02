@@ -111,6 +111,10 @@ public class Protocol {
     public static final String MG_CONFIRM = "CONFIRM";            // 확인형: 내용 = 질문 → ANSWER:YES / NO
     public static final String MG_YES = "YES";
     public static final String MG_NO = "NO";
+    public static final String MG_STOPWATCH = "STOPWATCH";        // 타이밍형: 10.00초 맞추기. 내용 = 안내 글 → ANSWER:STOP
+    public static final String MG_STOP = "STOP";
+    public static final String MG_ROULETTE = "ROULETTE";          // 타이밍형: 룰렛 777. 내용 = 1배 속도(ms) → ANSWER:칸번호:그림 (1부터)
+                                                                  //   MINIGAME_UPDATE:속도 → 안 멈춘 칸 속도만 바뀜 (해킹)
     // 지금 방의 칸 하나가 바뀜 (문 열림 등). 좌표는 지금 방 기준, 글자는 MazeMap의 칸 글자
     // 바뀐 칸이 있는 방에 다시 들어오면 ROOM 바로 뒤에 다시 보낸다
     public static final String TILE = "TILE:";                    // TILE:x:y:글자

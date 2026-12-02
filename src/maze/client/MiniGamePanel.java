@@ -19,8 +19,11 @@ import javax.swing.JPanel;
 import javax.swing.JTextArea;
 import javax.swing.JTextField;
 import javax.swing.KeyStroke;
+import javax.swing.SwingConstants;
+import javax.swing.Timer;
 
 import maze.common.Protocol;
+import maze.common.Stopwatch;
 
 // 러너 미니게임 창 (지형주, 공통 부품 ③). 러너 미로 화면 가운데에 겹쳐 뜬다
 // 서버가 MINIGAME:종류:내용으로 열고, MINIGAME_UPDATE:내용으로 내용만 바꾸고, MINIGAME_CLOSE로 닫는다
@@ -30,6 +33,10 @@ import maze.common.Protocol;
 //   입력형  DICTATION(받아쓰기) · MATH(곱셈) · NUMBER(숫자)  내용 = 문제 글      → ANSWER:입력한 글
 //   선택형  CHOICE   내용 = 질문|선택1|선택2…                                    → ANSWER:번호 (1부터)
 //   확인형  CONFIRM  내용 = 질문                                                 → ANSWER:YES / ANSWER:NO
+//   타이밍형 STOPWATCH 내용 = 안내 글. 큰 숫자가 올라가고 Ctrl(왼쪽) · Space로 멈춤 → ANSWER:STOP
+//          (화면 숫자는 보기용. 판정은 서버가 자기 시계 + 같은 공식 maze.common.Stopwatch로)
+//   타이밍형 ROULETTE  내용 = 1배 속도(ms). 칸 3개(RouletteReels), 키를 누를 때마다 왼쪽 칸부터 멈춤 → ANSWER:칸번호:그림
+//          (멈춘 그림은 화면이 정함. 서버는 순서 · 7인지만 확인. MINIGAME_UPDATE:속도 → 안 멈춘 칸 속도 바꿈)
 //
 // 모달 창(JOptionPane)이 아니라 화면 안의 패널인 이유:
 //   창이 떠 있어도 채팅을 칠 수 있어야 하고(관찰자에게 설명), 서버가 닫거나 다음 문제로 바꿀 수 있어야 해서
@@ -51,6 +58,16 @@ public class MiniGamePanel extends JPanel {
     private final JPanel inputRow = Theme.clear(new JPanel(new BorderLayout(8, 0)));
     private final JPanel buttonRow = Theme.clear(new JPanel(new FlowLayout(FlowLayout.CENTER, 8, 0)));
     private final JLabel hint = new JLabel(" ");
+
+    // 타이밍형 (스톱워치): 큰 숫자 + 화면을 자주 다시 그리는 Swing 타이머
+    // 시간은 "+0.01씩 더하기"가 아니라 매번 (지금 - 시작 시각)으로 계산 → 타이머가 늦게 불려도 밀리지 않음
+    private final JLabel clock = new JLabel("0.00", SwingConstants.CENTER);
+    private final Timer clockTimer = new Timer(15, e -> tick());   // 스톱워치 · 룰렛 둘 다 15ms마다 다시 그림
+    private long clockStart;
+
+    // 타이밍형 (룰렛)
+    private final RouletteReels reels = new RouletteReels();
+    private boolean stopKeyHeld = false;   // 멈춤 키를 누르고 있는 중 (꾹 누르면 반복 입력이 와서 세 칸이 한꺼번에 멈추지 않게)
 
     private String title = "";
     private String kind = null;      // 지금 열린 종류 (닫혀 있으면 null)
@@ -83,8 +100,11 @@ public class MiniGamePanel extends JPanel {
         hint.setFont(Theme.font(Font.PLAIN, 11));
         hint.setForeground(Theme.TEXT_DIM);
 
+        clock.setFont(Theme.font(Font.BOLD, 46));
+        clock.setForeground(Theme.GOLD);
+
         // Esc: 선택형 · 확인형만 닫힘 (서버에는 안 보냄, 다시 조사하면 다시 열림)
-        // 입력형은 서버의 제한 시간이 흐르고 있어서 러너가 닫지 못하게 한다
+        // 입력형 · 타이밍형(스톱워치 · 룰렛)은 서버가 판정 중이라 러너가 닫지 못하게 한다
         getInputMap(JComponent.WHEN_IN_FOCUSED_WINDOW)
                 .put(KeyStroke.getKeyStroke(KeyEvent.VK_ESCAPE, 0), "closeMiniGame");
         getActionMap().put("closeMiniGame", new AbstractAction() {
@@ -92,7 +112,7 @@ public class MiniGamePanel extends JPanel {
 
             @Override
             public void actionPerformed(ActionEvent e) {
-                if (isOpen() && !isInputKind(kind)) {
+                if (Protocol.MG_CHOICE.equals(kind) || Protocol.MG_CONFIRM.equals(kind)) {
                     close();
                 }
             }
@@ -105,9 +125,13 @@ public class MiniGamePanel extends JPanel {
     public void open(String kind, String content) {
         this.kind = kind;
         waiting = false;
+        clockTimer.stop();
+        stopKeyHeld = false;
         remove(inputRow);
         remove(buttonRow);
         remove(hint);
+        remove(clock);
+        remove(reels);
 
         if (isInputKind(kind)) {
             title = inputTitle(kind);
@@ -137,8 +161,25 @@ public class MiniGamePanel extends JPanel {
             add(buttonRow, BorderLayout.SOUTH);
             hint.setText("Esc: 닫기");
             add(hint, BorderLayout.NORTH);
+        } else if (kind.equals(Protocol.MG_STOPWATCH)) {
+            title = "스톱워치";
+            promptText.setText(content);
+            hint.setText("왼쪽 Ctrl 또는 Space: 멈춤");
+            add(hint, BorderLayout.NORTH);
+            add(clock, BorderLayout.SOUTH);
+            clockStart = System.currentTimeMillis();   // 서버가 보낸 직후라 서버 시작 시각과 거의 같다
+            showClock();
+            clockTimer.start();
+        } else if (kind.equals(Protocol.MG_ROULETTE)) {
+            title = "룰렛 777";
+            promptText.setText("7을 세 개 맞추세요! (칸마다 2배씩 빨라짐)");
+            hint.setText("왼쪽 Ctrl 또는 Space: 왼쪽 칸부터 하나씩 멈춤");
+            add(hint, BorderLayout.NORTH);
+            add(reels, BorderLayout.SOUTH);
+            reels.start(parseSpeed(content));
+            clockTimer.start();
         } else {
-            // 아직 만들지 않은 종류 (타이밍형 등): 창을 열지 않는다
+            // 아직 만들지 않은 종류 (폭탄 등): 창을 열지 않는다
             // 다른 창이 떠 있던 중이면 그 창도 닫는다 (안 그러면 빈 창이 화면에 남고 키는 미로로 감)
             this.kind = null;
             waiting = false;
@@ -160,6 +201,16 @@ public class MiniGamePanel extends JPanel {
     // MINIGAME_UPDATE:내용 → 창은 그대로, 문제 글만 바꿈 (곱셈 다음 문제 등). 입력칸은 비우고 다시 입력 가능
     public void update(String content) {
         if (!isOpen()) {
+            return;
+        }
+        if (Protocol.MG_ROULETTE.equals(kind)) {
+            reels.setSpeed(parseSpeed(content));   // 룰렛은 내용 = 새 속도 (해킹으로 느려짐)
+            hint.setText("느려졌다! 왼쪽 Ctrl 또는 Space: 왼쪽 칸부터 하나씩 멈춤");
+            return;
+        }
+        if (Protocol.MG_STOPWATCH.equals(kind)) {
+            // 아직 스톱워치에 보내는 UPDATE는 없음 (해킹 머지 뒤 느려지는 배율을 여기서 받을 예정)
+            // 아래로 내려가면 waiting이 풀려서 STOP을 두 번 보낼 수 있게 되므로 무시한다
             return;
         }
         promptText.setText(content);
@@ -184,12 +235,48 @@ public class MiniGamePanel extends JPanel {
         }
         kind = null;
         waiting = false;
+        clockTimer.stop();
         setVisible(false);
         onClosed.run();
     }
 
     public boolean isOpen() {
         return kind != null;
+    }
+
+    // 창(게임 창)이 포커스를 잃었을 때 (RunnerGameScreen.releaseKeys) — 누르던 키는 뗀 것으로
+    // 안 그러면 Alt+Tab 하는 사이 뗌이 안 와서, 돌아와 처음 누른 키가 "아직 누르는 중"으로 무시됨
+    public void releaseKeys() {
+        stopKeyHeld = false;
+    }
+
+    // 창이 떠 있을 때 RunnerGameScreen.handleKey가 넘겨주는 키. 처리했으면 true (다른 곳으로 안 감)
+    // 지금은 타이밍형(스톱워치 · 룰렛)의 멈춤 키만: 왼쪽 Ctrl · Space
+    // 누름 · 뗌 · 글자(KEY_TYPED 공백)까지 모두 먹는다 → 채팅칸에 공백이 들어가지 않고, 뗄 때 조사도 안 됨
+    // 멈춤은 "누를 때" (뗄 때까지 기다리면 그만큼 늦어짐)
+    // 룰렛은 뗐다가 다시 눌러야 다음 칸 (꾹 누르면 KEY_PRESSED가 반복해서 와서 세 칸이 한꺼번에 멈추므로)
+    public boolean handleKey(KeyEvent e) {
+        boolean stopwatch = Protocol.MG_STOPWATCH.equals(kind);
+        boolean roulette = Protocol.MG_ROULETTE.equals(kind);
+        if (!stopwatch && !roulette) {
+            return false;
+        }
+        boolean stopKey = e.getKeyCode() == KeyEvent.VK_SPACE || e.getKeyChar() == ' '
+                || (e.getKeyCode() == KeyEvent.VK_CONTROL && e.getKeyLocation() == KeyEvent.KEY_LOCATION_LEFT);
+        if (!stopKey) {
+            return false;
+        }
+        if (e.getID() == KeyEvent.KEY_PRESSED) {
+            if (stopwatch) {
+                stopClock();
+            } else if (!stopKeyHeld) {
+                stopKeyHeld = true;
+                stopReel();
+            }
+        } else if (e.getID() == KeyEvent.KEY_RELEASED) {
+            stopKeyHeld = false;
+        }
+        return true;
     }
 
     // ---------------- 내부 ----------------
@@ -224,6 +311,60 @@ public class MiniGamePanel extends JPanel {
         input.setEditable(false);
         submit.setEnabled(false);
         answerSender.accept(text);
+    }
+
+    // 15ms마다: 스톱워치는 숫자, 룰렛은 칸을 다시 그림
+    private void tick() {
+        if (Protocol.MG_ROULETTE.equals(kind)) {
+            reels.repaint();
+        } else {
+            showClock();
+        }
+    }
+
+    // 룰렛 한 칸 멈춤 → ANSWER:칸번호:그림. 세 칸 다 멈추면 서버 결과까지 잠금
+    // (7이 아닌 칸이면 서버가 바로 실패 → 창이 닫힘)
+    private void stopReel() {
+        if (waiting) {
+            return;
+        }
+        String answer = reels.stopNext();
+        if (answer == null) {
+            return;
+        }
+        if (reels.isAllStopped()) {
+            waiting = true;
+            clockTimer.stop();
+            hint.setText("판정 중…");
+        }
+        answerSender.accept(answer);
+    }
+
+    // 룰렛 속도 글 → 숫자 (이상하면 기본값)
+    private static int parseSpeed(String content) {
+        try {
+            return Math.max(10, Integer.parseInt(content.strip()));
+        } catch (NumberFormatException e) {
+            return maze.common.Roulette.DEFAULT_SPEED;
+        }
+    }
+
+    // 스톱워치 숫자 다시 쓰기 (15ms마다)
+    private void showClock() {
+        clock.setText(Stopwatch.format(Stopwatch.hundredths(System.currentTimeMillis() - clockStart)));
+    }
+
+    // 스톱워치 멈춤 → ANSWER:STOP. 키를 꾹 눌러 반복으로 들어와도 waiting으로 한 번만
+    // 숫자는 누른 순간 값으로 멈춰 둔다 (서버 결과를 기다리는 동안 계속 올라가면 헷갈림)
+    private void stopClock() {
+        if (waiting) {
+            return;
+        }
+        waiting = true;
+        clockTimer.stop();
+        showClock();
+        hint.setText("판정 중…");
+        answerSender.accept(Protocol.MG_STOP);
     }
 
     // 선택형 · 확인형 버튼 하나

@@ -289,6 +289,10 @@ public abstract class Gimmick {
                 return new DictationGimmick(room, map);
             case "math":
                 return new MathGimmick(room, map);
+            case "stopwatch":
+                return new StopwatchGimmick(room, map);
+            case "roulette":
+                return new RouletteGimmick(room, map);
             default:
                 return null;
         }

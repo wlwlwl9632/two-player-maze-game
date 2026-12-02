@@ -199,8 +199,9 @@ public class RunnerGameScreen extends JPanel {
 
         // 미니게임 창이 떠 있으면 방향키 · Ctrl을 가로채지 않는다
         // → 입력칸 안에서 방향키로 커서를 옮기고, 러너는 걷지 않고, Ctrl로 장치를 다시 조사하지 않는다
+        // 창이 직접 쓰는 키(스톱워치 · 룰렛 멈춤)만 창에 넘긴다
         if (miniGame.isOpen()) {
-            return false;
+            return miniGame.handleKey(e);
         }
 
         // 왼쪽 Ctrl: 조사 · 상호작용
@@ -247,6 +248,7 @@ public class RunnerGameScreen extends JPanel {
     public void releaseKeys() {
         heldDirs.clear();
         ctrlHeld = false;   // Alt+Tab 등으로 창을 떠날 때 조사가 실행되지 않게
+        miniGame.releaseKeys();   // 룰렛 멈춤 키도 뗀 것으로 (지형주)
     }
 
     // Ctrl을 누르고 있는지, 그동안 다른 키를 누르지 않았는지
