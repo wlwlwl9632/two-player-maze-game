@@ -787,12 +787,37 @@ public class RunnerMapView extends JComponent {
                     g2.drawLine(cx - 6, cy + 4, cx + 6, cy + 4);
                 } else if (tile == MazeMap.CARD) {
                     // 카드 (카드 짝 맞추기, 지형주). 서버가 CARD를 보내기 전에는 뒷면
-                    int i = cardIndex(x, y);
+                    int i = tileIndex(MazeMap.CARD, x, y);
                     String fruit = (cards != null && i >= 0 && i < cards.length) ? cards[i] : Protocol.CARD_BACK;
                     RoundRectangle2D r = cellRect(x, y, 0);
                     int ch = (int) (r.getHeight() * 0.86);
                     int cw = ch * 3 / 4;
                     CardFace.draw(g2, (int) (r.getCenterX() - cw / 2), (int) (r.getCenterY() - ch / 2), cw, ch, fruit);
+                } else if (tile == MazeMap.DOLL) {
+                    // 인형 (거짓말하는 인형 임시 그림: 동그란 머리 + 치마 몸 + 번호, 지형주)
+                    RoundRectangle2D r = cellRect(x, y, 0);
+                    int cx = (int) r.getCenterX();
+                    int top = (int) r.getY();
+                    int h = (int) r.getHeight();
+                    g2.setColor(new Color(0xC0504D));                                  // 몸
+                    g2.fillPolygon(new int[] { cx - h / 4, cx + h / 4, cx + h / 3, cx - h / 3 },
+                            new int[] { top + h * 9 / 20, top + h * 9 / 20, top + h * 17 / 20, top + h * 17 / 20 }, 4);
+                    g2.setColor(new Color(0xF2D3B3));                                  // 머리
+                    g2.fillOval(cx - h / 6, top + h / 10, h / 3, h / 3);
+                    g2.setColor(new Color(0x5A3A22));                                  // 머리카락
+                    g2.fillArc(cx - h / 6, top + h / 10, h / 3, h / 3, 0, 180);
+                    g2.setColor(Color.WHITE);                                          // 번호
+                    g2.setFont(Theme.font(Font.BOLD, Math.max(11, h / 4)));
+                    String no = String.valueOf(tileIndex(MazeMap.DOLL, x, y) + 1);
+                    g2.drawString(no, cx - g2.getFontMetrics().stringWidth(no) / 2, top + h * 4 / 5);
+                } else if (tile == MazeMap.ALTAR) {
+                    // 제단 (임시 그림: 돌 받침, 지형주). 여기 서서 Ctrl = 위의 인형
+                    RoundRectangle2D r = cellRect(x, y, 10);
+                    g2.setColor(new Color(0x6E6A80));
+                    g2.fillRoundRect((int) r.getX(), (int) (r.getCenterY()), (int) r.getWidth(), (int) (r.getHeight() / 2), 6, 6);
+                    g2.setColor(new Color(0xA9A4C2));
+                    g2.setStroke(new BasicStroke(2f));
+                    g2.drawRoundRect((int) r.getX(), (int) (r.getCenterY()), (int) r.getWidth(), (int) (r.getHeight() / 2), 6, 6);
                 } else if (tile == MazeMap.DOOR) {
                     // 닫힌 문 (임시 그림: 나무 문짝). 서버가 TILE로 바닥으로 바꾸면 다음 프레임부터 사라진다
                     g2.setColor(new Color(0x5B4632));
@@ -916,12 +941,13 @@ public class RunnerMapView extends JComponent {
         repaint();
     }
 
-    // (x, y) C 칸이 몇 번 카드인지 (아니면 -1)
-    private int cardIndex(int cx, int cy) {
+    // (x, y) 칸이 그 글자(카드 C · 인형 I · 제단 A) 중 몇 번째인지 (위에서부터 줄 순서, 0부터. 아니면 -1)
+    // 서버 기믹도 같은 순서로 번호를 매긴다
+    private int tileIndex(char letter, int cx, int cy) {
         int i = 0;
         for (int y = 0; y < map.getHeight(); y++) {
             for (int x = 0; x < map.getWidth(); x++) {
-                if (map.getTile(x, y) == MazeMap.CARD) {
+                if (map.getTile(x, y) == letter) {
                     if (x == cx && y == cy) {
                         return i;
                     }

@@ -313,6 +313,8 @@ public abstract class Gimmick {
                 return new NoteCalcGimmick(room, map);
             case "card_match":
                 return new CardMatchGimmick(room, map);
+            case "liar_doll":
+                return new LiarDollGimmick(room, map);
             default:
                 return null;
         }
