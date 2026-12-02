@@ -119,6 +119,28 @@ public class UserService extends Thread {
             String text = msg.substring(Protocol.ANSWER.length());
             room.handleAnswer(this, text);
         }
+        // 관찰자 벽 방: 칸 클릭
+        else if (msg.startsWith(Protocol.GUARD_CLICK)) {
+            String[] xy = msg.substring(Protocol.GUARD_CLICK.length()).split(":");
+            if (xy.length == 2) {
+                room.handleGuardClick(this, Integer.parseInt(xy[0].trim()), Integer.parseInt(xy[1].trim()));
+            }
+        }
+        // 파이어볼 방: 관찰자 기계 작동 · 번호 입력
+        else if (msg.equals(Protocol.TOGGLE)) {
+            room.handleToggle(this);
+        }
+        else if (msg.startsWith(Protocol.CODE)) {
+            room.handleCode(this, msg.substring(Protocol.CODE.length()).trim());
+        }
+        // 열쇠 · 기계 · 하트
+        else if (msg.equals(Protocol.USE)) {
+            room.handleUse(this);
+        }
+        // 스위치 발판 위에서 불 켜기 요청
+        else if (msg.equals(Protocol.LIGHT_ON)) {
+            room.handleLightOn(this);
+        }
         // 역할 선택 요청인지 확인
         else if (msg.startsWith(Protocol.ROLE_SELECT)) {
             String role = msg.substring(Protocol.ROLE_SELECT.length())

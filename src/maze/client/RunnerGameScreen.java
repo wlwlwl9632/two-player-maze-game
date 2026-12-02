@@ -13,6 +13,8 @@ import java.util.ArrayList;
 import java.util.List;
 
 import javax.swing.BorderFactory;
+import javax.swing.SwingUtilities;
+import javax.swing.JOptionPane;
 import javax.swing.Box;
 import javax.swing.BoxLayout;
 import javax.swing.JLabel;
@@ -71,7 +73,13 @@ public class RunnerGameScreen extends JPanel {
     private boolean controlsLocked = false;   // 게임 오버 · 탈출 중
 
     public RunnerGameScreen(NetworkClient network, MazeMap map, ChatPanel chatPanel) {
+        this(network, map, chatPanel, false);
+    }
+
+    // observerView = true : 관찰자가 기계 방에서 보는 화면 (러너와 같은 미로 화면, 칸을 클릭해 벽을 세움)
+    public RunnerGameScreen(NetworkClient network, MazeMap map, ChatPanel chatPanel, boolean observerView) {
         this.network = network;
+        this.observerView = observerView;
         this.map = map;
         setLayout(null);
         setPreferredSize(new Dimension(WIDTH, HEIGHT));
@@ -97,8 +105,13 @@ public class RunnerGameScreen extends JPanel {
 
         // 현재 목표
         CardPanel goalCard = new CardPanel("현재 목표");
-        goalCard.add(Theme.makeText("미로를 탐험하고 단서를 조사하여 출구를 찾으세요.",
-                Theme.TEXT, 13), BorderLayout.CENTER);
+        String gimmick = map.getProp("gimmick", "");
+        goalCard.add(Theme.makeText(!observerView
+                ? "미로를 탐험하고 단서를 조사하여 출구를 찾으세요."
+                : gimmick.equals("fireball")
+                ? "왼쪽 Ctrl로 기계를 작동시켜 블록을 바꾸고, 러너가 길을 내려가도록 도와주세요."
+                : "칸을 클릭해 벽을 세우거나 지워 러너를 화살에서 지키세요. (최대 3개, 서로 붙여서)",
+                Theme.TEXT, observerView ? 12 : 13), BorderLayout.CENTER);
         int goalY = MARGIN + 80 + GAP;
         goalCard.setBounds(sideX, goalY, SIDE_W, 104);
         add(goalCard);
@@ -128,6 +141,13 @@ public class RunnerGameScreen extends JPanel {
         interactionCard.setBounds(sideX, bottomY, SIDE_W, BOTTOM_H);
         add(interactionCard);
 
+        // 관찰자 화면: 칸 클릭 → 서버에 벽 세우기 / 지우기 요청
+        if (observerView && gimmick.equals("guard")) {
+            mapView.enableGuardClicks((x, y) -> network.send(Protocol.GUARD_CLICK + x + ":" + y));
+        }
+        // 관찰자 화면에서는 문양이 보이지 않는다 (러너가 조사해서 알려 줘야 함)
+        mapView.setHideGlyphs(observerView);
+
         // 누르고 있는 방향키로 계속 이동
         moveTimer = new Timer(20, e -> sendHeldMove());
         moveTimer.start();
@@ -143,26 +163,33 @@ public class RunnerGameScreen extends JPanel {
 
     // ClientView의 키 감시에서 호출. 처리했으면 true (다른 곳으로 키를 넘기지 않음)
     public boolean handleKey(KeyEvent e) {
-
-        // 한국어 키보드는 오른쪽 Ctrl 자리에 '한자' 키가 있는 경우가 많다.
-        // 한자 키는 Ctrl이 아니라 VK_KANJI로 들어오므로 따로 받아서 같은 조사로 처리한다.
-        // 다른 키와 조합해서 쓰는 키가 아니므로 누르는 순간 조사한다 (꾹 누르고 있어도 한 번만)
-        if (e.getKeyCode() == KeyEvent.VK_KANJI) {
-            if (e.getID() == KeyEvent.KEY_PRESSED) {
-                if (!hanjaHeld) {
-                    hanjaHeld = true;
-                    inspect();
+        // 관찰자의 미로 화면: 방향키는 받지 않고, 왼쪽 Ctrl만 (기계 작동)
+        if (observerView) {
+            if (e.getKeyCode() == KeyEvent.VK_CONTROL && e.getKeyLocation() == KeyEvent.KEY_LOCATION_LEFT) {
+                if (e.getID() == KeyEvent.KEY_PRESSED) {
+                    if (!ctrlHeld) {
+                        ctrlHeld = true;
+                        ctrlAlone = true;
+                    }
+                } else if (e.getID() == KeyEvent.KEY_RELEASED) {
+                    if (ctrlHeld && ctrlAlone && !controlsLocked
+                            && map.getProp("gimmick", "").equals("fireball")) {
+                        network.send(Protocol.TOGGLE);
+                    }
+                    ctrlHeld = false;
                 }
-            } else if (e.getID() == KeyEvent.KEY_RELEASED) {
-                hanjaHeld = false;
+            } else if (e.getID() == KeyEvent.KEY_PRESSED && ctrlHeld) {
+                ctrlAlone = false;
             }
-            return true;
+            return false;
         }
 
-        // Ctrl (왼쪽 · 오른쪽 모두): 조사 · 상호작용
+        // 왼쪽 Ctrl: 조사 · 상호작용
         // 글자를 입력하지 않는 키라 한/영 상태와 상관없고, 채팅 중에도 쓸 수 있다.
         // 채팅의 Ctrl+C · Ctrl+V 와 겹치지 않도록 'Ctrl만 눌렀다 뗐을 때'만 조사한다.
-        if (e.getKeyCode() == KeyEvent.VK_CONTROL) {
+        // 오른쪽 Ctrl은 쓰지 않는다 (한국어 노트북은 그 자리가 한자 키인 경우가 많아 동작하지 않음)
+        if (e.getKeyCode() == KeyEvent.VK_CONTROL
+                && e.getKeyLocation() == KeyEvent.KEY_LOCATION_LEFT) {
             if (e.getID() == KeyEvent.KEY_PRESSED) {
                 if (!ctrlHeld) {
                     ctrlHeld = true;
@@ -201,14 +228,11 @@ public class RunnerGameScreen extends JPanel {
     public void releaseKeys() {
         heldDirs.clear();
         ctrlHeld = false;   // Alt+Tab 등으로 창을 떠날 때 조사가 실행되지 않게
-        hanjaHeld = false;
     }
 
     // Ctrl을 누르고 있는지, 그동안 다른 키를 누르지 않았는지
     private boolean ctrlHeld = false;
     private boolean ctrlAlone = false;
-    // 한자 키(오른쪽 Ctrl 자리)를 누르고 있는지
-    private boolean hanjaHeld = false;
 
     private void sendHeldMove() {
         if (heldDirs.isEmpty() || controlsLocked) {
@@ -237,6 +261,8 @@ public class RunnerGameScreen extends JPanel {
     // 다른 방으로 옮김 (ROOM)
     public void onRoom(MazeMap newMap) {
         this.map = newMap;
+        keyTaken = false;   // 새 방의 열쇠 · 문 상태는 ROOM 바로 뒤 KEY · GATE로 온다
+        gateOpen = false;
         mapView.setMap(newMap);
     }
 
@@ -268,16 +294,81 @@ public class RunnerGameScreen extends JPanel {
         // 아래의 고정된 조사 문구(낡은 포탈 등)는 지금처럼 이 화면에서 바로 보여 준다
         network.send(Protocol.INSPECT);
 
+        // 회복 하트 (기믹 방을 풀면 기계 앞에 떨어짐)
+        if (mapView.isHeartAt(runnerX, runnerY)) {
+            if (lastHp >= Protocol.MAX_HP) {
+                addInteraction("[조사]", "하트", "체력이 이미 가득 차 있다. 나중에 다시 오자.", false);
+            } else {
+                network.send(Protocol.USE);     // 서버가 확인하고 HEART:TAKEN · HP로 알려 줌
+            }
+            return;
+        }
         char tile = map.getTile(runnerX, runnerY);
+        if (MazeMap.isGlyph(tile)) {
+            mapView.revealGlyph(runnerX, runnerY);   // 조사하면 그제야 모양이 보인다
+            addInteraction("[조사]", glyphName(tile),
+                    "알 수 없는 문양이 그려져 있다. 이 방을 나가기 위해서 활용할 수 있을 것 같다.", false);
+            addClueOnce(glyphName(tile), "기계 방 · 길 왼쪽 끝");
+            return;
+        }
         switch (tile) {
             case MazeMap.VORTEX:
                 addInteraction("[조사]", "낡은 포탈",
                         "낡아 보이는 포탈이다. 여기로 불려진 원인으로 보인다.", false);
                 addClueOnce("낡은 포탈", "시작 방 · 가운데 바닥");
                 break;
+            case MazeMap.CODE_MACHINE:
+                if (gateOpen) {
+                    addInteraction("[조사]", "번호 기계", "이미 작동했다. 파이어볼이 멈추고 철창이 열려 있다.", false);
+                } else {
+                    // 키 처리 중이므로 창은 조금 뒤에 띄운다
+                    SwingUtilities.invokeLater(this::askCode);
+                }
+                break;
+            case MazeMap.KEY:
+                // 열쇠: 서버가 확인하고 KEY로 알려 주면 그때 단서 · 상호작용에 추가
+                if (!keyTaken) {
+                    network.send(Protocol.USE);
+                }
+                break;
+            case MazeMap.MACHINE:
+                if (gateOpen) {
+                    addInteraction("[조사]", "낡은 기계", "이미 작동했다. 반대편 통로가 열려 있다.", false);
+                } else if (!keyTaken) {
+                    addInteraction("[조사]", "낡은 기계",
+                            "열쇠 구멍이 있다. 맞는 열쇠가 있으면 움직일 것 같다.", false);
+                } else {
+                    network.send(Protocol.USE);     // 열쇠를 가지고 있음 → 서버가 문을 연다
+                }
+                break;
+            case MazeMap.SWITCH:
+                // 스위치 발판: 방에 불을 켠다 (단서는 아님). 켰는지는 서버가 확인하고 LIT으로 알려 준다
+                if (!mapView.isLit()) {
+                    network.send(Protocol.LIGHT_ON);
+                }
+                break;
             default:
                 // 조사할 것이 없는 칸
                 break;
+        }
+    }
+
+    // 번호 기계: 번호 입력 창
+    private void askCode() {
+        String code = JOptionPane.showInputDialog(this, "번호를 입력하세요.", "번호 기계", JOptionPane.QUESTION_MESSAGE);
+        if (code != null && !code.trim().isEmpty()) {
+            network.send(Protocol.CODE + code.trim());
+        }
+    }
+
+    // 문양 이름 (단서 목록에 쓰는 이름)
+    private static String glyphName(char t) {
+        switch (t) {
+            case MazeMap.GLYPH_TRIANGLE: return "세모 문양";
+            case MazeMap.GLYPH_SQUARE:   return "네모 문양";
+            case MazeMap.GLYPH_CIRCLE:   return "동그라미 문양";
+            case MazeMap.GLYPH_CROSS:    return "X 문양";
+            default:                     return "별 문양";
         }
     }
 
@@ -288,12 +379,85 @@ public class RunnerGameScreen extends JPanel {
         }
     }
 
+    // 지금 방에 불이 켜짐 (LIT). 방금 스위치를 눌렀으면 천천히 밝아지고, 켜 둔 방에 다시 들어왔으면 바로 밝다
+    public void onLit(boolean justPressed) {
+        mapView.setLit(justPressed);
+    }
+
+    // 열쇠 (KEY). justNow: 방금 주웠으면 단서 · 상호작용에 추가
+    public void onKey(boolean taken, boolean justNow) {
+        keyTaken = taken;
+        mapView.setKeyTaken(taken);
+        if (taken && justNow) {
+            addInteraction("[획득]", "녹슨 열쇠",
+                    "막힌 통로 앞에서 열쇠를 주웠다. 입구 쪽 기계에 맞을 것 같다.", false);
+            addClueOnce("녹슨 열쇠", "화살 방 · 막힌 통로 앞");
+        }
+    }
+
+    // 문 (GATE). justNow: 방금 열었으면 상호작용에 추가
+    public void onGate(boolean open, boolean justNow) {
+        gateOpen = open;
+        mapView.setGateOpen(open, justNow);
+        if (open && justNow) {
+            addInteraction("[작동]", "낡은 기계",
+                    "1".equals(map.getProp("trap_stop_on_open", ""))
+                            ? "열쇠를 꽂아 돌리자 덜컹 소리와 함께 통로가 열리고, 화살이 멈췄다."
+                            : "열쇠를 꽂아 돌리자 덜컹 소리와 함께 반대편 통로가 열렸다.", false);
+        }
+    }
+
+    // 회복 하트 (HEART:x:y / HEART:TAKEN)
+    public void onHeart(String data) {
+        if (data.equals("TAKEN")) {
+            mapView.setHeart(-1, -1);
+            addInteraction("[회복]", "하트", "따뜻한 기운이 몸을 감싼다. 체력이 1 회복되었다.", false);
+            return;
+        }
+        String[] xy = data.split(":");
+        if (xy.length == 2) {
+            mapView.setHeart(Integer.parseInt(xy[0]), Integer.parseInt(xy[1]));
+        }
+    }
+
+    // 기계 블록 (TOGGLES)
+    public void onToggles(String state) {
+        mapView.setToggles(state);
+    }
+
+    // 번호 기계 결과 (CODE_RESULT:OK / WRONG)
+    public void onCodeResult(String result) {
+        if (result.equals("OK")) {
+            addInteraction("[작동]", "번호 기계", "번호가 맞았다. 파이어볼이 멈추고 발판이 모두 내려갔다. 철창도 열렸다.", false);
+        } else {
+            addInteraction("[작동]", "번호 기계", "번호가 틀렸다. 기계가 불꽃을 튀겼다.", false);
+        }
+    }
+
+    // 관찰자 벽 (GUARD)
+    public void onGuard(String state) {
+        mapView.setGuard(state);
+    }
+
+    // 화살 함정 방 (SHIELDS · ARROWS)
+    public void onShields(String state) {
+        mapView.setShields(state);
+    }
+
+    public void onArrows(String state) {
+        mapView.setArrows(state);
+    }
+
+    private int lastHp = Protocol.MAX_HP;    // 하트를 주울 수 있는지 (체력이 가득이면 안 주움)
+
     public void onHp(int hp) {
+        lastHp = hp;
         hpView.setHp(hp);
     }
 
     public void onBump(String what) {
-        if (what.equals(Protocol.OBSTACLE)) {
+        // 장애물에 부딪히거나 화살에 맞으면 화면이 흔들리고 붉게 번쩍인다
+        if (what.equals(Protocol.OBSTACLE) || what.equals(Protocol.ARROW) || what.equals(Protocol.WRONG)) {
             mapView.hit();
         }
     }
@@ -310,7 +474,13 @@ public class RunnerGameScreen extends JPanel {
         clearFindings();
     }
 
+    // 지금 방의 열쇠 · 문 상태 (서버가 KEY · GATE로 알려 줌)
+    private boolean keyTaken = false;
+    private boolean gateOpen = false;
+    private final boolean observerView;   // 관찰자가 보는 미로 화면인지
+
     private void clearFindings() {
+        mapView.clearRevealedGlyphs();
         foundClues.clear();
         clueList.removeAll();
         clueList.add(clueEmpty);

@@ -69,6 +69,9 @@ public class ClientView extends JFrame {
     private KeyEventDispatcher keyDispatcher;
     // 러너 게임 화면 (러너일 때만, 게임 화면으로 넘어간 뒤 생성)
     private RunnerGameScreen runnerScreen;
+    // 관찰자가 기계 방(gimmick=guard)에 있는 동안 보는 화면 (러너와 같은 미로 화면). 평소에는 null
+    private RunnerGameScreen observerRoomView;
+    private java.awt.Rectangle chatBounds;      // 관찰자 책상 화면에서의 채팅 위치 (되돌아갈 때 사용)
     // 관찰자 게임 화면 (관찰자일 때만, 게임 화면으로 넘어간 뒤 생성)
     private ObserverGameScreen observerScreen;
     // 전체 지도 (방 배치). 처음 필요할 때 읽는다
@@ -219,9 +222,10 @@ public class ClientView extends JFrame {
                     return true;
                 }
                 // 러너 게임 화면: 방향키는 채팅 입력 중이어도 이동으로 처리
-                if (currentScreen == GAME_SCREEN && runnerScreen != null
+                // 관찰자가 기계 방 미로 화면을 보는 중이면 그 화면이 왼쪽 Ctrl을 받는다
+                if (currentScreen == GAME_SCREEN && view() != null
                         && ClientView.this.isActive()) {
-                    return runnerScreen.handleKey(e);
+                    return view().handleKey(e);
                 }
                 return false;
             }
@@ -319,6 +323,68 @@ public class ClientView extends JFrame {
                 if (observerScreen != null) {
                     observerScreen.onRoom(roomX, roomY);
                 }
+                // 관찰자: 기계 방이면 러너와 같은 미로 화면으로 (나오면 책상으로)
+                updateObserverRoomView(currentRoom());
+            }
+        }
+
+        // 지금 방에 불이 켜짐 (스위치 발판). 켜는 순간, 그리고 켜 둔 방에 다시 들어올 때 온다
+        // 열쇠 · 문 (KEY:얻었는지:방금인지, GATE:열렸는지:방금인지)
+        else if (msg.startsWith(Protocol.KEY) || msg.startsWith(Protocol.GATE)) {
+            String[] data = msg.split(":");
+            if (data.length == 3 && view() != null) {
+                boolean on = data[1].equals("1");
+                boolean justNow = data[2].equals("1");
+                if (msg.startsWith(Protocol.KEY)) {
+                    view().onKey(on, justNow);
+                } else {
+                    view().onGate(on, justNow);
+                }
+            }
+        }
+
+        // 회복 하트
+        else if (msg.startsWith(Protocol.HEART)) {
+            if (view() != null) {
+                view().onHeart(msg.substring(Protocol.HEART.length()));
+            }
+        }
+
+        // 파이어볼 방: 기계 블록 상태, 번호 기계 결과
+        else if (msg.startsWith(Protocol.TOGGLES)) {
+            if (view() != null) {
+                view().onToggles(msg.substring(Protocol.TOGGLES.length()));
+            }
+        }
+        else if (msg.startsWith(Protocol.CODE_RESULT)) {
+            if (view() != null) {
+                view().onCodeResult(msg.substring(Protocol.CODE_RESULT.length()));
+            }
+        }
+
+        // 관찰자 벽 (기계 방)
+        else if (msg.startsWith(Protocol.GUARD)) {
+            if (view() != null) {
+                view().onGuard(msg.substring(Protocol.GUARD.length()));
+            }
+        }
+
+        // 화살 함정 방: 방패 블록 · 화살 상태 (러너 화면, 기계 방의 관찰자 화면)
+        else if (msg.startsWith(Protocol.SHIELDS)) {
+            if (view() != null) {
+                view().onShields(msg.substring(Protocol.SHIELDS.length()));
+            }
+        }
+        else if (msg.startsWith(Protocol.ARROWS)) {
+            if (view() != null) {
+                view().onArrows(msg.substring(Protocol.ARROWS.length()));
+            }
+        }
+
+        else if (msg.startsWith(Protocol.LIT)) {
+            boolean justPressed = msg.substring(Protocol.LIT.length()).equals("1");
+            if (view() != null) {
+                view().onLit(justPressed);
             }
         }
 
@@ -329,8 +395,8 @@ public class ClientView extends JFrame {
                 runnerX = Integer.parseInt(data[1]);
                 runnerY = Integer.parseInt(data[2]);
                 runnerDir = data[3];
-                if (runnerScreen != null) {
-                    runnerScreen.onPos(runnerX, runnerY, runnerDir);
+                if (view() != null) {
+                    view().onPos(runnerX, runnerY, runnerDir);
                 }
             }
         }
@@ -343,8 +409,8 @@ public class ClientView extends JFrame {
         // 러너 체력 (HP:n)
         else if (msg.startsWith(Protocol.HP)) {
             runnerHp = Integer.parseInt(msg.substring(Protocol.HP.length()));
-            if (runnerScreen != null) {
-                runnerScreen.onHp(runnerHp);
+            if (view() != null) {
+                view().onHp(runnerHp);
             }
             if (observerScreen != null) {
                 observerScreen.onHp(runnerHp);
@@ -353,16 +419,16 @@ public class ClientView extends JFrame {
 
         // 벽 · 장애물에 부딪힘 (러너만 받음)
         else if (msg.startsWith(Protocol.BUMP)) {
-            if (runnerScreen != null) {
-                runnerScreen.onBump(msg.substring(Protocol.BUMP.length()));
+            if (view() != null) {
+                view().onBump(msg.substring(Protocol.BUMP.length()));
             }
         }
 
         // 게임 오버 → 잠시 뒤 GAME_RESET
         else if (msg.equals(Protocol.GAME_OVER)) {
             chatPanel.appendSystem("체력이 모두 떨어졌습니다. 잠시 후 처음부터 다시 시작합니다.");
-            if (runnerScreen != null) {
-                runnerScreen.onGameOver();
+            if (view() != null) {
+                view().onGameOver();
             }
         }
         else if (msg.equals(Protocol.GAME_RESET)) {
@@ -372,8 +438,8 @@ public class ClientView extends JFrame {
             if (w != null) {
                 w.restoreAllTiles();
             }
-            if (runnerScreen != null) {
-                runnerScreen.onReset();
+            if (view() != null) {
+                view().onReset();
             }
             // 관찰자 지도의 가 본 방을 지움 (뒤이어 시작 방 ROOM이 온다)
             if (observerScreen != null) {
@@ -384,8 +450,8 @@ public class ClientView extends JFrame {
         // 출구 도착
         else if (msg.equals(Protocol.CLEAR)) {
             chatPanel.appendSystem("출구에 도착했습니다! 탈출 성공!");
-            if (runnerScreen != null) {
-                runnerScreen.onClear();
+            if (view() != null) {
+                view().onClear();
             }
         }
 
@@ -660,6 +726,53 @@ public class ClientView extends JFrame {
         chatPanel.focusInput();
     }
 
+    // 미로 화면: 러너는 러너 화면, 관찰자는 기계 방에 있을 때만 같은 미로 화면 (없으면 null)
+    private RunnerGameScreen view() {
+        return (runnerScreen != null) ? runnerScreen : observerRoomView;
+    }
+
+    // 관찰자: 러너가 기계 방(gimmick=guard)에 들어가면 러너와 같은 미로 화면으로 바꾸고, 나오면 책상으로 되돌림
+    private void updateObserverRoomView(MazeMap room) {
+        if (observerScreen == null || room == null) {
+            return;
+        }
+        // 관찰자도 러너와 같은 화면을 보는 방: 기계 방(guard), 파이어볼 방(fireball)
+        String gimmick = room.getProp("gimmick", "");
+        boolean guardRoom = gimmick.equals("guard") || gimmick.equals("fireball");
+        if (guardRoom && observerRoomView == null) {
+            chatBounds = chatPanel.getBounds();
+            observerScreen.remove(chatPanel);
+            observerRoomView = new RunnerGameScreen(network, room, chatPanel, true);
+            setContentPane(observerRoomView);
+            revalidate();
+            repaint();
+            observerRoomView.onHp(runnerHp);
+            chatPanel.appendSystem(gimmick.equals("fireball")
+                    ? "러너가 기계 방에 들어왔습니다. 왼쪽 Ctrl로 기계를 작동시키면 블록이 바뀝니다."
+                    : "러너가 기계 방에 들어왔습니다. 칸을 클릭해 벽을 세우거나 지우세요. (최대 3개, 서로 붙여서)");
+        } else if (guardRoom) {
+            // 기계 방끼리 바로 이어지는 경우: 화면 종류가 달라질 수 있으니 새로 만든다
+            observerRoomView.stop();
+            observerRoomView.remove(chatPanel);
+            observerRoomView = new RunnerGameScreen(network, room, chatPanel, true);
+            setContentPane(observerRoomView);
+            revalidate();
+            repaint();
+            observerRoomView.onHp(runnerHp);
+        } else if (observerRoomView != null) {
+            observerRoomView.stop();
+            observerRoomView.remove(chatPanel);
+            observerRoomView = null;
+            if (chatBounds != null) {
+                chatPanel.setBounds(chatBounds);
+            }
+            observerScreen.add(chatPanel);
+            setContentPane(observerScreen);
+            revalidate();
+            repaint();
+        }
+    }
+
     // 전체 지도 (처음 부를 때 읽음). 화면 스레드와 이미지 미리 읽기 스레드가 함께 부르므로 synchronized
     private synchronized World getWorld() {
         if (world == null) {
@@ -697,6 +810,13 @@ public class ClientView extends JFrame {
             observerScreen.onRoom(roomX, roomY);
         }
         observerScreen.onHp(runnerHp);
+        // 게임이 기계 방에서 시작하면 (테스트용 시작 방) 바로 미로 화면으로
+        if (roomX >= 0) {
+            updateObserverRoomView(currentRoom());
+            if (observerRoomView != null && runnerX >= 0) {
+                observerRoomView.onPos(runnerX, runnerY, runnerDir);
+            }
+        }
     }
 
     // 러너 게임 화면 (미로 + 체력 + 목표 + 단서 + 채팅 + 상호작용)

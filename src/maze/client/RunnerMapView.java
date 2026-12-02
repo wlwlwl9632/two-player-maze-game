@@ -1,6 +1,8 @@
 package maze.client;
 
+import java.awt.AlphaComposite;
 import java.awt.BasicStroke;
+import java.awt.Composite;
 import java.awt.Color;
 import java.awt.Dimension;
 import java.awt.Font;
@@ -9,6 +11,8 @@ import java.awt.Graphics;
 import java.awt.Graphics2D;
 import java.awt.RadialGradientPaint;
 import java.awt.RenderingHints;
+import java.awt.event.MouseAdapter;
+import java.awt.event.MouseEvent;
 import java.awt.geom.AffineTransform;
 import java.awt.geom.RoundRectangle2D;
 import java.awt.image.BufferedImage;
@@ -48,6 +52,52 @@ public class RunnerMapView extends JComponent {
     // 방마다 줄여 둔 그림 (갔던 방에 다시 들어갈 때 다시 줄이지 않도록)
     private final java.util.Map<String, BufferedImage> scaledCache = new java.util.HashMap<>();
 
+    // 스위치 발판 그림 (꺼짐 · 켜짐)
+    private static final int LIGHT_FADE_MS = 700;  // 불이 켜질 때 어둠이 걷히는 시간
+    private final BufferedImage switchOff = Theme.loadImage("/images/tiles/switch_off.png");
+    private final BufferedImage switchOn = Theme.loadImage("/images/tiles/switch_on.png");
+
+    // 화살 함정 방: 방패 블록 (내려감 = 바닥 · 올라옴 = 벽)과 화살 그림
+    private final BufferedImage blockDown = Theme.loadImage("/images/tiles/block_down.png");
+    private final BufferedImage blockUp = Theme.loadImage("/images/tiles/block_up.png");
+    private final BufferedImage arrowImg = Theme.loadImage("/images/tiles/arrow.png");
+    // 열쇠 · 기계 · 잠긴 문
+    private final BufferedImage keyImg = Theme.loadImage("/images/tiles/key.png");
+    private final BufferedImage machineOff = Theme.loadImage("/images/tiles/machine_off.png");
+    private final BufferedImage machineOn = Theme.loadImage("/images/tiles/machine_on.png");
+    private final BufferedImage gateImg = Theme.loadImage("/images/tiles/gate.png");
+    private boolean keyTaken = false;
+    private boolean gateOpen = false;
+    private long gateOpenTime = 0;    // 문이 열리는 애니메이션용 (0이면 바로 열린 상태)
+    // 관찰자 벽 (기계 방). 관찰자 화면에서는 칸을 클릭해 세우고 지운다
+    private final BufferedImage guardImg = Theme.loadImage("/images/tiles/guard.png");
+    // 회복 하트 (기믹 방을 풀면 기계 앞에 떨어짐)
+    private final BufferedImage heartImg = Theme.loadImage("/images/hp.png");
+    private int heartX = -1;
+    private int heartY = -1;
+    // 파이어볼 방: 파이어볼 · 문양 그림, 기계 블록 상태
+    private final BufferedImage fireballImg = Theme.loadImage("/images/tiles/fireball.png");
+    private final java.util.Map<Character, BufferedImage> glyphImgs = new java.util.HashMap<>();
+    private int togglePhase = 0;          // 0: H 올라옴 · J 내려감, 1: 반대 (서버의 TOGGLES)
+    private boolean togglesOff = false;   // TOGGLES:X — 번호를 맞혀 블록이 모두 내려감
+    private boolean hideGlyphs = false;   // 관찰자 화면: 문양을 숨김 (러너가 조사해서 알려 줘야 함)
+    // 러너가 조사해서 모양을 알게 된 문양 칸 ("방 이름:x:y"). 조사하기 전에는 모양 없이 흐릿한 자국만 보인다
+    private final java.util.Set<String> revealedGlyphs = new java.util.HashSet<>();
+    private final BufferedImage glyphUnknown = Theme.loadImage("/images/tiles/glyph_unknown.png");
+    private java.util.List<int[]> guard = new java.util.ArrayList<>();
+    private java.util.function.BiConsumer<Integer, Integer> guardClick;  // null이면 클릭 안 받음 (러너 화면)
+    private int hoverX = -1;
+    private int hoverY = -1;
+    private double lastCamX;          // 마지막으로 그린 카메라 위치 (클릭한 칸 계산용)
+    private double lastCamY;
+    // 방패 블록 칸 (방 파일을 위 → 아래, 왼쪽 → 오른쪽으로 읽은 순서. 서버의 SHIELDS와 같은 순서)
+    private final java.util.List<int[]> shieldCells = new java.util.ArrayList<>();
+    private boolean[] shieldUp = new boolean[0];
+    // 화살 {x, y, 방향(+1 아래 / -1 위), 날아가는중(1) / 예고(0)}
+    private java.util.List<int[]> arrows = new java.util.ArrayList<>();
+    private boolean lit = false;                  // 지금 방에 불이 켜져 있는지 (서버가 LIT으로 알려 줌)
+    private long litTime = 0;                     // 불이 켜진 시각 (어둠이 걷히는 애니메이션용)
+
     // 러너 상태
     private boolean placed = false;
     private String dir = Protocol.UP;
@@ -84,6 +134,33 @@ public class RunnerMapView extends JComponent {
     // 방을 옮김 (ROOM). 뒤이어 오는 POS로 러너가 새 방에 바로 놓인다
     public void setMap(MazeMap newMap) {
         this.map = newMap;
+        // 새 방은 일단 어둡게. 불을 켜 둔 방이면 서버가 ROOM 바로 뒤에 LIT을 보낸다
+        lit = false;
+        // 함정 방이면 방패 블록 칸을 찾아 둔다 (상태는 서버가 SHIELDS로 보낸다)
+        shieldCells.clear();
+        for (int y = 0; y < newMap.getHeight(); y++) {
+            for (int x = 0; x < newMap.getWidth(); x++) {
+                if (newMap.getTile(x, y) == MazeMap.SHIELD) {
+                    shieldCells.add(new int[] { x, y });
+                }
+            }
+        }
+        shieldUp = new boolean[shieldCells.size()];
+        arrows = new java.util.ArrayList<>();
+        // 열쇠 · 문 상태는 서버가 ROOM 바로 뒤에 KEY · GATE로 보낸다
+        keyTaken = false;
+        gateOpen = false;
+        guard = new java.util.ArrayList<>();
+        togglePhase = 0;
+        togglesOff = false;
+        heartX = -1;
+        // 화살 · 관찰자 벽 · 파이어볼 방은 어둡지 않게 (함정을 보고 피해야 하므로 처음부터 밝다)
+        // (기억 가시방처럼 어둠이 중요한 다른 기믹 방은 그대로 어둡다)
+        String gimmickName = newMap.getProp("gimmick", "");
+        if (gimmickName.equals("arrows") || gimmickName.equals("guard") || gimmickName.equals("fireball")) {
+            lit = true;
+            litTime = 0;
+        }
         // 그림이 없는 방은 칸 그림을 이어 붙여 만든 그림 (RoomImages)
         BufferedImage img = RoomImages.get(newMap);
         if (img != null) {
@@ -173,6 +250,167 @@ public class RunnerMapView extends JComponent {
     }
 
     // 장애물에 부딪힘
+    // 지금 방에 불이 켜짐 (LIT)
+    // animate: 스위치를 방금 눌렀으면 true (어둠이 천천히 걷힘), 켜 둔 방에 다시 들어왔으면 false (바로 밝음)
+    public void setLit(boolean animate) {
+        if (lit) {
+            return;
+        }
+        lit = true;
+        litTime = animate ? System.currentTimeMillis() : 0;
+    }
+
+    // 방패 블록 상태 (SHIELDS). 블록마다 '1' 벽 / '0' 바닥
+    public void setShields(String state) {
+        for (int i = 0; i < shieldUp.length && i < state.length(); i++) {
+            shieldUp[i] = state.charAt(i) == '1';
+        }
+    }
+
+    // 회복 하트 (HEART:x:y). x < 0 이면 없음
+    public void setHeart(int x, int y) {
+        heartX = x;
+        heartY = y;
+    }
+
+    public boolean isHeartAt(int x, int y) {
+        return heartX >= 0 && heartX == x && heartY == y;
+    }
+
+    // 회복 하트: 바닥 위에서 위아래로 살짝 떠 있고 붉게 빛남
+    private void drawHeart(Graphics2D g2) {
+        if (heartX < 0 || heartImg == null) {
+            return;
+        }
+        double cx = (heartX + 0.5) * cellW;
+        double cy = (heartY + 0.5) * cellH + Math.sin(System.currentTimeMillis() / 280.0) * cellH * 0.06;
+        g2.setPaint(new RadialGradientPaint((float) cx, (float) cy, (float) (cellH * 0.55),
+                new float[] { 0f, 1f },
+                new Color[] { new Color(255, 80, 100, 110), new Color(255, 80, 100, 0) }));
+        g2.fillRect((int) (cx - cellH), (int) (cy - cellH), (int) (cellH * 2), (int) (cellH * 2));
+        double size = cellH * 0.7;
+        double w = size * heartImg.getWidth() / heartImg.getHeight();
+        g2.drawImage(heartImg, (int) Math.round(cx - w / 2), (int) Math.round(cy - size / 2),
+                (int) Math.round(w), (int) Math.round(size), null);
+    }
+
+    // 기계 블록 상태 (TOGGLES)
+    public void setToggles(String state) {
+        togglesOff = state.equals("X");
+        togglePhase = state.equals("1") ? 1 : 0;
+    }
+
+    // 러너가 문양을 조사함: 이제 모양이 보인다
+    public void revealGlyph(int x, int y) {
+        revealedGlyphs.add(map.getName() + ":" + x + ":" + y);
+    }
+
+    // 처음부터 다시 시작: 다시 모르는 상태로
+    public void clearRevealedGlyphs() {
+        revealedGlyphs.clear();
+    }
+
+    // 관찰자 화면은 문양을 숨긴다
+    public void setHideGlyphs(boolean hide) {
+        hideGlyphs = hide;
+    }
+
+    private BufferedImage glyphImage(char t) {
+        if (!glyphImgs.containsKey(t)) {
+            String name = t == MazeMap.GLYPH_TRIANGLE ? "triangle" : t == MazeMap.GLYPH_SQUARE ? "square"
+                    : t == MazeMap.GLYPH_CIRCLE ? "circle" : t == MazeMap.GLYPH_CROSS ? "cross" : "star";
+            glyphImgs.put(t, Theme.loadImage("/images/tiles/glyph_" + name + ".png"));
+        }
+        return glyphImgs.get(t);
+    }
+
+    // 관찰자 벽 (GUARD). "x,y;x,y"
+    public void setGuard(String state) {
+        java.util.List<int[]> list = new java.util.ArrayList<>();
+        if (!state.isEmpty()) {
+            for (String part : state.split(";")) {
+                String[] f = part.split(",");
+                if (f.length == 2) {
+                    list.add(new int[] { Integer.parseInt(f[0]), Integer.parseInt(f[1]) });
+                }
+            }
+        }
+        guard = list;
+    }
+
+    // 관찰자 화면: 칸 클릭을 받는다 (클릭한 칸 좌표를 listener에 넘김)
+    public void enableGuardClicks(java.util.function.BiConsumer<Integer, Integer> listener) {
+        guardClick = listener;
+        MouseAdapter m = new MouseAdapter() {
+            @Override
+            public void mousePressed(MouseEvent e) {
+                int[] c = cellAt(e.getX(), e.getY());
+                if (c != null) {
+                    guardClick.accept(c[0], c[1]);
+                }
+            }
+
+            @Override
+            public void mouseMoved(MouseEvent e) {
+                int[] c = cellAt(e.getX(), e.getY());
+                hoverX = (c != null) ? c[0] : -1;
+                hoverY = (c != null) ? c[1] : -1;
+            }
+
+            @Override
+            public void mouseExited(MouseEvent e) {
+                hoverX = -1;
+            }
+        };
+        addMouseListener(m);
+        addMouseMotionListener(m);
+        setCursor(java.awt.Cursor.getPredefinedCursor(java.awt.Cursor.HAND_CURSOR));
+    }
+
+    // 화면 좌표 → 맵 칸 (맵 밖이면 null)
+    private int[] cellAt(int sx, int sy) {
+        int x = (int) Math.floor((sx + lastCamX) / cellW);
+        int y = (int) Math.floor((sy + lastCamY) / cellH);
+        if (x < 0 || y < 0 || x >= map.getWidth() || y >= map.getHeight()) {
+            return null;
+        }
+        return new int[] { x, y };
+    }
+
+    // 화살 목록 (ARROWS). "x,y,방향,날아가는중;..."
+    public void setArrows(String state) {
+        java.util.List<int[]> list = new java.util.ArrayList<>();
+        if (!state.isEmpty()) {
+            for (String part : state.split(";")) {
+                String[] f = part.split(",");
+                if (f.length == 4) {
+                    int dx = f[2].equals("R") ? 1 : f[2].equals("L") ? -1 : 0;
+                    int dy = f[2].equals("D") ? 1 : f[2].equals("U") ? -1 : 0;
+                    list.add(new int[] { Integer.parseInt(f[0]), Integer.parseInt(f[1]),
+                            dx, dy, Integer.parseInt(f[3]) });
+                }
+            }
+        }
+        arrows = list;
+    }
+
+    // 열쇠를 얻었는지 (KEY)
+    public void setKeyTaken(boolean taken) {
+        keyTaken = taken;
+    }
+
+    // 문이 열렸는지 (GATE). animate: 방금 열었으면 창살이 올라가는 애니메이션
+    public void setGateOpen(boolean open, boolean animate) {
+        if (open && !gateOpen) {
+            gateOpenTime = animate ? System.currentTimeMillis() : 0;
+        }
+        gateOpen = open;
+    }
+
+    public boolean isLit() {
+        return lit;
+    }
+
     public void hit() {
         hitTime = System.currentTimeMillis();
     }
@@ -235,6 +473,8 @@ public class RunnerMapView extends JComponent {
         double mapH = cellH * map.getHeight();
         double camX = cameraOffset(px, mapW, w);
         double camY = cameraOffset(py, mapH, h);
+        lastCamX = camX;
+        lastCamY = camY;
 
         // 장애물 충돌 흔들림
         long now = System.currentTimeMillis();
@@ -263,6 +503,9 @@ public class RunnerMapView extends JComponent {
             drawTiles(g2);
         }
         drawSpecialTiles(g2);
+        drawGuard(g2);
+        drawHeart(g2);
+        drawHover(g2);
 
         // 러너
         if (placed) {
@@ -275,12 +518,21 @@ public class RunnerMapView extends JComponent {
             // 공개 중에는 어둠 없이, 남은 초를 위에 크게
             drawPreviewCountdown(g2, w, now);
         } else {
-            // 어둠: 러너 둘레만 밝게 (기억 가시방에서는 아주 좁게)
+            // 어둠: 러너 둘레만 밝게 (기억 가시방에서는 아주 좁게). 불이 켜진 방은 가장자리만 살짝 어둡게
             float sx = (float) (px - camX + shake);
             float sy = (float) (py - camY);
+            // 불이 켜지는 중이면 0 → 1 (0: 어두운 방, 1: 밝은 방)
+            float bright = 0f;
+            if (lit) {
+                bright = (litTime == 0) ? 1f
+                        : (float) Math.min(1.0, (now - litTime) / (double) LIGHT_FADE_MS);
+            }
+            Composite oldComposite = g2.getComposite();
+            if (bright < 1f) {
             float radius = (float) (cellH * (darkRoom ? DARK_ROOM_RADIUS : LIGHT_RADIUS));
             // 기억 가시방은 밝은 영역 밖을 완전히 검게 (조금이라도 비치면 가시가 보여 기억할 필요가 없어짐)
             int edgeAlpha = darkRoom ? 255 : 238;
+            g2.setComposite(AlphaComposite.SrcOver.derive(1f - bright));
             g2.setPaint(new RadialGradientPaint(sx, sy, radius,
                     new float[] { 0f, 0.35f, 0.75f, 1f },
                     new Color[] {
@@ -289,6 +541,27 @@ public class RunnerMapView extends JComponent {
                             new Color(0, 0, 0, darkRoom ? 235 : 200),
                             new Color(0, 0, 0, edgeAlpha) }));
             g2.fillRect(0, 0, w, h);
+            // 어둠 속에서도 스위치 발판은 희미하게 보인다 (찾을 수 있도록)
+            drawSwitchGlow(g2, camX - shake, camY);
+            }
+            if (bright > 0f) {
+                g2.setComposite(AlphaComposite.SrcOver.derive(bright));
+                g2.setPaint(new RadialGradientPaint(w / 2f, h / 2f, Math.max(w, h) * 0.75f,
+                        new float[] { 0f, 0.6f, 1f },
+                        new Color[] {
+                                new Color(0, 0, 0, 0),
+                                new Color(0, 0, 0, 25),
+                                new Color(0, 0, 0, 90) }));
+                g2.fillRect(0, 0, w, h);
+            }
+            g2.setComposite(oldComposite);
+
+            // 화살 · 파이어볼은 어둠 위에 그린다 (어두운 방에서도 보여야 피할 수 있다)
+            if (!arrows.isEmpty()) {
+                g2.translate(-camX + shake, -camY);
+                drawArrows(g2, now);
+                g2.setTransform(base);
+            }
 
             // 따뜻한 빛
             g2.setPaint(new RadialGradientPaint(sx, sy, (float) (cellH * 2.2),
@@ -393,7 +666,73 @@ public class RunnerMapView extends JComponent {
         for (int y = 0; y < map.getHeight(); y++) {
             for (int x = 0; x < map.getWidth(); x++) {
                 char tile = map.getTile(x, y);
-                if (tile == MazeMap.OBSTACLE) {
+                if (tile == MazeMap.TOGGLE_A || tile == MazeMap.TOGGLE_B) {
+                    // 기계 블록: 러너가 서 있는(가는) 칸은 올라오지 않는다 (서버와 같은 규칙)
+                    boolean upNow = !togglesOff && (tile == MazeMap.TOGGLE_A) == (togglePhase == 0);
+                    if (upNow && placed && (int) Math.round(toX) == x && (int) Math.round(toY) == y) {
+                        upNow = false;
+                    }
+                    BufferedImage img = upNow ? blockUp : blockDown;
+                    if (img != null) {
+                        g2.drawImage(img, (int) Math.round(x * cellW), (int) Math.round(y * cellH),
+                                (int) Math.round(cellW), (int) Math.round(cellH), null);
+                    }
+                } else if (MazeMap.isGlyph(tile)) {
+                    // 관찰자: 아무것도 안 보임. 러너: 조사하기 전에는 흐릿한 자국만, 조사한 뒤에는 모양
+                    BufferedImage img = hideGlyphs ? null
+                            : revealedGlyphs.contains(map.getName() + ":" + x + ":" + y) ? glyphImage(tile)
+                            : glyphUnknown;
+                    if (img != null) {
+                        g2.drawImage(img, (int) Math.round(x * cellW), (int) Math.round(y * cellH),
+                                (int) Math.round(cellW), (int) Math.round(cellH), null);
+                    }
+                } else if (tile == MazeMap.CODE_MACHINE) {
+                    BufferedImage img = gateOpen ? machineOn : machineOff;
+                    if (img != null) {
+                        g2.drawImage(img, (int) Math.round(x * cellW), (int) Math.round(y * cellH),
+                                (int) Math.round(cellW), (int) Math.round(cellH), null);
+                    }
+                } else if (tile == MazeMap.KEY) {
+                    // 아직 안 주운 열쇠: 위아래로 살짝 떠 있음
+                    if (!keyTaken && keyImg != null) {
+                        double bob = Math.sin(System.currentTimeMillis() / 300.0) * cellH * 0.06;
+                        g2.drawImage(keyImg, (int) Math.round(x * cellW), (int) Math.round(y * cellH + bob),
+                                (int) Math.round(cellW), (int) Math.round(cellH), null);
+                    }
+                } else if (tile == MazeMap.MACHINE) {
+                    BufferedImage img = gateOpen ? machineOn : machineOff;
+                    if (img != null) {
+                        g2.drawImage(img, (int) Math.round(x * cellW), (int) Math.round(y * cellH),
+                                (int) Math.round(cellW), (int) Math.round(cellH), null);
+                    }
+                } else if (tile == MazeMap.GATE) {
+                    // 잠긴 문: 창살. 열리면 0.6초 동안 위로 올라가며 사라짐
+                    double k = 0;
+                    if (gateOpen) {
+                        k = (gateOpenTime == 0) ? 1
+                                : Math.min(1.0, (System.currentTimeMillis() - gateOpenTime) / 600.0);
+                    }
+                    if (k < 1 && gateImg != null) {
+                        Composite oc = g2.getComposite();
+                        g2.setComposite(AlphaComposite.SrcOver.derive((float) (1 - k)));
+                        g2.drawImage(gateImg, (int) Math.round(x * cellW),
+                                (int) Math.round(y * cellH - k * cellH * 0.6),
+                                (int) Math.round(cellW), (int) Math.round(cellH), null);
+                        g2.setComposite(oc);
+                    }
+                } else if (tile == MazeMap.SHIELD) {
+                    BufferedImage img = isShieldUp(x, y) ? blockUp : blockDown;
+                    if (img != null) {
+                        g2.drawImage(img, (int) Math.round(x * cellW), (int) Math.round(y * cellH),
+                                (int) Math.round(cellW), (int) Math.round(cellH), null);
+                    }
+                } else if (tile == MazeMap.SWITCH) {
+                    BufferedImage img = lit ? switchOn : switchOff;
+                    if (img != null) {
+                        g2.drawImage(img, (int) Math.round(x * cellW), (int) Math.round(y * cellH),
+                                (int) Math.round(cellW), (int) Math.round(cellH), null);
+                    }
+                } else if (tile == MazeMap.OBSTACLE) {
                     g2.setColor(new Color(0x7A5230));
                     g2.fill(cellRect(x, y, 6));
                     g2.setColor(new Color(0x3E2914));
@@ -431,6 +770,102 @@ public class RunnerMapView extends JComponent {
                     g2.setStroke(new BasicStroke(2f));
                     g2.draw(cellRect(x, y, 4));
                 }
+            }
+        }
+    }
+
+    private boolean isShieldUp(int x, int y) {
+        for (int i = 0; i < shieldCells.size(); i++) {
+            int[] c = shieldCells.get(i);
+            if (c[0] == x && c[1] == y) {
+                return shieldUp[i];
+            }
+        }
+        return false;
+    }
+
+    // 화살: 예고 중이면 날아갈 줄에 붉은 경고 줄을 깜빡이고, 날아가는 중이면 빛나는 화살
+    // a = {x, y, dx, dy, 날아가는중}
+    private void drawArrows(Graphics2D g2, long now) {
+        Composite old = g2.getComposite();
+        boolean blink = (now / 120) % 2 == 0;
+        boolean fire = "fire".equals(map.getProp("arrow_style", ""));
+        BufferedImage img = fire ? fireballImg : arrowImg;
+        for (int[] a : arrows) {
+            double cx = (a[0] + 0.5) * cellW;
+            double cy = (a[1] + 0.5) * cellH;
+            if (a[4] == 0) {
+                // 예고: 날아갈 줄 전체에 옅은 붉은 줄 + 벽 속에서 깜빡이는 화살촉
+                g2.setColor(fire ? new Color(255, 140, 30, blink ? 60 : 32) : new Color(255, 60, 60, blink ? 55 : 30));
+                if (a[2] == 0) {
+                    g2.fillRect((int) Math.round(a[0] * cellW + cellW * 0.3), 0,
+                            (int) Math.round(cellW * 0.4), (int) Math.round(map.getHeight() * cellH));
+                } else {
+                    g2.fillRect(0, (int) Math.round(a[1] * cellH + cellH * 0.3),
+                            (int) Math.round(map.getWidth() * cellW), (int) Math.round(cellH * 0.4));
+                }
+                cx += a[2] * cellW * 0.35;
+                cy += a[3] * cellH * 0.35;
+                g2.setComposite(AlphaComposite.SrcOver.derive(blink ? 0.9f : 0.45f));
+            }
+            // 빛 번짐
+            g2.setPaint(new RadialGradientPaint((float) cx, (float) cy, (float) (cellH * 0.6),
+                    new float[] { 0f, 1f },
+                    new Color[] { new Color(255, 120, 80, 120), new Color(255, 120, 80, 0) }));
+            g2.fillRect((int) (cx - cellH), (int) (cy - cellH), (int) (cellH * 2), (int) (cellH * 2));
+            if (img != null) {
+                AffineTransform t = g2.getTransform();
+                g2.translate(cx, cy);
+                // 그림은 위쪽을 향함. 날아가는 방향으로 돌린다
+                g2.rotate(Math.atan2(a[2], -a[3]));
+                // 칸보다 조금 크게 (불꽃이 옆 칸까지 번져 보이게)
+                double k = fire ? 1.25 : 1.3;
+                g2.drawImage(img, (int) Math.round(-cellW * k / 2), (int) Math.round(-cellH * k / 2),
+                        (int) Math.round(cellW * k), (int) Math.round(cellH * k), null);
+                g2.setTransform(t);
+            }
+            g2.setComposite(old);
+        }
+    }
+
+    // 관찰자 벽: 푸른 기운이 도는 철벽
+    private void drawGuard(Graphics2D g2) {
+        for (int[] c : guard) {
+            if (guardImg != null) {
+                g2.drawImage(guardImg, (int) Math.round(c[0] * cellW), (int) Math.round(c[1] * cellH),
+                        (int) Math.round(cellW), (int) Math.round(cellH), null);
+            }
+        }
+    }
+
+    // 관찰자 화면: 마우스가 올라간 칸 테두리
+    private void drawHover(Graphics2D g2) {
+        if (guardClick == null || hoverX < 0) {
+            return;
+        }
+        g2.setColor(new Color(120, 200, 255, 200));
+        g2.setStroke(new BasicStroke(3f));
+        g2.draw(cellRect(hoverX, hoverY, 3));
+    }
+
+    // 어두운 방의 스위치 발판: 문양 자리에 희미한 푸른 빛 (어둠 위에 그린다)
+    private void drawSwitchGlow(Graphics2D g2, double camX, double camY) {
+        // 천천히 깜빡임
+        double pulse = 0.75 + 0.25 * Math.sin(System.currentTimeMillis() / 450.0);
+        for (int y = 0; y < map.getHeight(); y++) {
+            for (int x = 0; x < map.getWidth(); x++) {
+                if (map.getTile(x, y) != MazeMap.SWITCH) {
+                    continue;
+                }
+                float cx = (float) ((x + 0.5) * cellW - camX);
+                float cy = (float) ((y + 0.47) * cellH - camY);
+                g2.setPaint(new RadialGradientPaint(cx, cy, (float) (cellH * 0.55),
+                        new float[] { 0f, 0.35f, 1f },
+                        new Color[] {
+                                new Color(150, 195, 240, (int) (150 * pulse)),
+                                new Color(110, 160, 220, (int) (60 * pulse)),
+                                new Color(110, 160, 220, 0) }));
+                g2.fillRect((int) (cx - cellH), (int) (cy - cellH), (int) (cellH * 2), (int) (cellH * 2));
             }
         }
     }

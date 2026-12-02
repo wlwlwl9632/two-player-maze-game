@@ -69,7 +69,7 @@ public final class RoomImages {
                 char t = map.getTile(x, y);
                 if (t == MazeMap.WALL) {
                     g.drawImage(wall, left, top, cellW, cellH, null);
-                } else if (t == MazeMap.PASSAGE) {
+                } else if (t == MazeMap.PASSAGE || t == MazeMap.GATE) {
                     drawPassage(g, passage, map, x, y, left, top, cellW, cellH);
                 } else {
                     g.drawImage(floor, left, top, cellW, cellH, null);
