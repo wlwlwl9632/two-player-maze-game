@@ -455,6 +455,33 @@ public class ClientView extends JFrame {
             }
         }
 
+        // 기믹 제한 시간 (TIMER:초, 둘 다 받음. 0이면 표시를 지움)
+        // 지금은 미로 화면(러너 · 관찰자 미로 모드)에만 보인다. 관찰자 책상 화면 표시는 해킹(⑦)이 합쳐진 뒤에
+        else if (msg.startsWith(Protocol.TIMER)) {
+            if (view() != null) {
+                view().onTimer(Integer.parseInt(msg.substring(Protocol.TIMER.length())));
+            }
+        }
+
+        // 러너 미니게임 창 (러너만 받음)
+        else if (msg.startsWith(Protocol.MINIGAME_UPDATE)) {
+            if (runnerScreen != null) {
+                runnerScreen.onMiniGameUpdate(msg.substring(Protocol.MINIGAME_UPDATE.length()));
+            }
+        }
+        else if (msg.equals(Protocol.MINIGAME_CLOSE)) {
+            if (runnerScreen != null) {
+                runnerScreen.onMiniGameClose();
+            }
+        }
+        else if (msg.startsWith(Protocol.MINIGAME)) {
+            // MINIGAME:종류:내용 → 최대 3조각 (내용의 ':'는 그대로)
+            String[] data = msg.split(":", 3);
+            if (data.length == 3 && runnerScreen != null) {
+                runnerScreen.onMiniGame(data[1], data[2]);
+            }
+        }
+
         // 기믹 단서 (CLUE:이름:내용, 러너만 받음)
         // 지금은 상호작용 칸에 보여 준다 (나중에 대화상자가 생기면 그쪽으로)
         else if (msg.startsWith(Protocol.CLUE)) {

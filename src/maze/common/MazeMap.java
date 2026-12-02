@@ -43,6 +43,7 @@ public class MazeMap {
     public static final char GLYPH_STAR = 'r';
     public static final char DOOR = 'D';     // 닫힌 문 (벽처럼 막힘. 기믹을 풀면 서버가 TILE로 바닥으로 바꿈)
     public static final char LEVER = 'L';    // 레버 (바닥처럼 지나감. 그 칸에서 조사하면 기믹이 판정)
+    public static final char DEVICE = 'Q';   // 기믹 장치 (바닥처럼 지나감. 그 칸에서 조사하면 미니게임 창이 열림. 받아쓰기 · 곱셈 등)
 
     public static boolean isGlyph(char t) {
         return t == GLYPH_TRIANGLE || t == GLYPH_SQUARE || t == GLYPH_CIRCLE

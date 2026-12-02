@@ -752,6 +752,18 @@ public class RunnerMapView extends JComponent {
                     g2.drawLine((int) cx, (int) (cy + 8), (int) (cx + 12), (int) (cy - 14));
                     g2.setColor(new Color(0xE85B4B));
                     g2.fillOval((int) (cx + 7), (int) (cy - 19), 10, 10);
+                } else if (tile == MazeMap.DEVICE) {
+                    // 기믹 장치 (임시 그림: 화면이 있는 작은 기계, 지형주). 조사하면 미니게임 창
+                    RoundRectangle2D r = cellRect(x, y, 14);
+                    g2.setColor(new Color(0x3B4058));
+                    g2.fill(r);
+                    g2.setColor(new Color(0x8A90A8));
+                    g2.setStroke(new BasicStroke(2f));
+                    g2.draw(r);
+                    double glow = 0.6 + 0.4 * Math.sin(System.currentTimeMillis() / 400.0);
+                    g2.setColor(new Color(90, 200, 255, (int) (120 + 100 * glow)));
+                    g2.fillRoundRect((int) (r.getX() + r.getWidth() * 0.18), (int) (r.getY() + r.getHeight() * 0.18),
+                            (int) (r.getWidth() * 0.64), (int) (r.getHeight() * 0.42), 6, 6);
                 } else if (tile == MazeMap.DOOR) {
                     // 닫힌 문 (임시 그림: 나무 문짝). 서버가 TILE로 바닥으로 바꾸면 다음 프레임부터 사라진다
                     g2.setColor(new Color(0x5B4632));

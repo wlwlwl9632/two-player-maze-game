@@ -96,6 +96,21 @@ public class Protocol {
     // 서버 → 둘 다
     public static final String GIMMICK_CLEAR = "GIMMICK_CLEAR";   // 지금 방의 기믹을 풀었음
     public static final String GIMMICK_FAIL = "GIMMICK_FAIL";     // 지금 방의 기믹에 실패함
+    // 기믹 제한 시간의 남은 초 (바뀔 때마다). 0이면 표시를 지움 (시간 끝 · 성공 · 실패 · 방을 나감)
+    public static final String TIMER = "TIMER:";                  // TIMER:초
+    // 러너 미니게임 창 (서버 → 러너만). 답은 ANSWER:내용
+    //   MINIGAME:종류:내용  창 열기 (열려 있으면 새 내용으로). 받는 쪽은 split(":", 3) → 내용에 ':'가 있어도 됨
+    //   MINIGAME_UPDATE:내용  창은 그대로 내용만 (다음 문제)    MINIGAME_CLOSE  닫기
+    public static final String MINIGAME = "MINIGAME:";
+    public static final String MINIGAME_UPDATE = "MINIGAME_UPDATE:";
+    public static final String MINIGAME_CLOSE = "MINIGAME_CLOSE";
+    public static final String MG_DICTATION = "DICTATION";        // 입력형: 받아쓰기. 내용 = 문장
+    public static final String MG_MATH = "MATH";                  // 입력형: 계산. 내용 = 문제 (예: 23 × 7)
+    public static final String MG_NUMBER = "NUMBER";              // 입력형: 숫자. 내용 = 안내 글
+    public static final String MG_CHOICE = "CHOICE";              // 선택형: 내용 = 질문|선택1|선택2… → ANSWER:번호(1부터)
+    public static final String MG_CONFIRM = "CONFIRM";            // 확인형: 내용 = 질문 → ANSWER:YES / NO
+    public static final String MG_YES = "YES";
+    public static final String MG_NO = "NO";
     // 지금 방의 칸 하나가 바뀜 (문 열림 등). 좌표는 지금 방 기준, 글자는 MazeMap의 칸 글자
     // 바뀐 칸이 있는 방에 다시 들어오면 ROOM 바로 뒤에 다시 보낸다
     public static final String TILE = "TILE:";                    // TILE:x:y:글자
