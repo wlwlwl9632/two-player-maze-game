@@ -155,10 +155,13 @@ public class RunnerMapView extends JComponent {
         togglesOff = false;
         heartX = -1;
         floorColors = null;     // 색 바닥은 그 방에서만 (지형주)
+        cards = null;           // 카드도 그 방에서만 (서버가 CARD로 다시 보냄)
         // 화살 · 관찰자 벽 · 파이어볼 방은 어둡지 않게 (함정을 보고 피해야 하므로 처음부터 밝다)
         // (기억 가시방처럼 어둠이 중요한 다른 기믹 방은 그대로 어둡다)
         String gimmickName = newMap.getProp("gimmick", "");
-        if (gimmickName.equals("arrows") || gimmickName.equals("guard") || gimmickName.equals("fireball")) {
+        // 카드 짝 맞추기 방도 밝게 (카드 10장을 한눈에 보고 외워야 하므로)
+        if (gimmickName.equals("arrows") || gimmickName.equals("guard") || gimmickName.equals("fireball")
+                || gimmickName.equals("card_match")) {
             lit = true;
             litTime = 0;
         }
@@ -782,6 +785,14 @@ public class RunnerMapView extends JComponent {
                     g2.drawLine(cx + 5, cy - 7, cx + 11, cy - 7);
                     g2.drawLine(cx - 6, cy - 2, cx + 6, cy - 2);   // 글씨 줄
                     g2.drawLine(cx - 6, cy + 4, cx + 6, cy + 4);
+                } else if (tile == MazeMap.CARD) {
+                    // 카드 (카드 짝 맞추기, 지형주). 서버가 CARD를 보내기 전에는 뒷면
+                    int i = cardIndex(x, y);
+                    String fruit = (cards != null && i >= 0 && i < cards.length) ? cards[i] : Protocol.CARD_BACK;
+                    RoundRectangle2D r = cellRect(x, y, 0);
+                    int ch = (int) (r.getHeight() * 0.86);
+                    int cw = ch * 3 / 4;
+                    CardFace.draw(g2, (int) (r.getCenterX() - cw / 2), (int) (r.getCenterY() - ch / 2), cw, ch, fruit);
                 } else if (tile == MazeMap.DOOR) {
                     // 닫힌 문 (임시 그림: 나무 문짝). 서버가 TILE로 바닥으로 바꾸면 다음 프레임부터 사라진다
                     g2.setColor(new Color(0x5B4632));
@@ -893,6 +904,32 @@ public class RunnerMapView extends JComponent {
             }
         }
         repaint();
+    }
+
+    // ---- 카드 짝 맞추기 (7번, 지형주) ----
+    // 서버가 CARD:차례:카드10장:남은기회 를 보냄. 카드 번호 = 방의 C 칸을 위에서부터 줄 순서로
+    private String[] cards = null;   // 없으면 null (모두 뒷면으로 그림)
+
+    // "사과,?,?,포도,…" (뒷면은 ?). 빈 글이면 지움
+    public void setCards(String list) {
+        cards = (list == null || list.isEmpty()) ? null : list.split(",");
+        repaint();
+    }
+
+    // (x, y) C 칸이 몇 번 카드인지 (아니면 -1)
+    private int cardIndex(int cx, int cy) {
+        int i = 0;
+        for (int y = 0; y < map.getHeight(); y++) {
+            for (int x = 0; x < map.getWidth(); x++) {
+                if (map.getTile(x, y) == MazeMap.CARD) {
+                    if (x == cx && y == cy) {
+                        return i;
+                    }
+                    i++;
+                }
+            }
+        }
+        return -1;
     }
 
     private void drawFloorColors(Graphics2D g2) {

@@ -45,6 +45,7 @@ public class MazeMap {
     public static final char LEVER = 'L';    // 레버 (바닥처럼 지나감. 그 칸에서 조사하면 기믹이 판정)
     public static final char DEVICE = 'Q';   // 기믹 장치 (바닥처럼 지나감. 그 칸에서 조사하면 미니게임 창이 열림. 받아쓰기 · 곱셈 등)
     public static final char NOTE = '?';     // 쪽지 자리 (바닥처럼 지나감. 조사하면 기믹이 쪽지 내용을 단서로. 쪽지 계산)
+    public static final char CARD = 'C';     // 카드 자리 (바닥처럼 지나감. 조사하면 그 카드를 뒤집음. 카드 짝 맞추기)
 
     public static boolean isGlyph(char t) {
         return t == GLYPH_TRIANGLE || t == GLYPH_SQUARE || t == GLYPH_CIRCLE

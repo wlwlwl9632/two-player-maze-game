@@ -645,6 +645,27 @@ public class GameRoom {
         gimmick.onAnswer(text);
     }
 
+    // 관찰자가 기믹에 직접 입력(OBS) (부품 ⑥): 지금 방의 기믹에게 넘긴다. 러너는 보낼 수 없다
+    public synchronized void handleObserver(UserService requester, String text) {
+        if (!playing || map == null) {
+            return;
+        }
+        if (!getRole(requester).equals(Protocol.OBSERVER)) {
+            return;
+        }
+        if (gimmick == null) {
+            return;
+        }
+        text = text.strip();
+        if (text.isEmpty()) {
+            return;
+        }
+        if (text.length() > Protocol.MAX_OBS_LENGTH) {
+            text = text.substring(0, Protocol.MAX_OBS_LENGTH);
+        }
+        gimmick.onObserver(text);
+    }
+
     // ---- 기믹이 부르는 메서드 (같은 패키지에서만, Gimmick의 sendClue · clear · fail을 통해) ----
     // from : 부른 기믹. 러너가 지금 있는 방의 기믹일 때만 처리한다
     //   → 나중에 타이머(라운드 · 제한 시간)를 쓰는 기믹이, 러너가 방을 나간 뒤나
