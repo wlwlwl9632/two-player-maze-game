@@ -42,6 +42,7 @@ public class ObserverMapView extends JPanel {
     // viewW, viewH : 이 지도가 배치될 크기 (그 크기에 맞춰 지도를 그린다)
     public ObserverMapView(int viewW, int viewH) {
         setPreferredSize(new Dimension(viewW, viewH));
+        setMinimumSize(new Dimension(viewW, viewH));   // 자리가 모자라도 10x10으로 줄지 않게
         setBackground(Color.BLACK);
 
         // 방은 정사각형: 가로 · 세로 중 더 빡빡한 쪽에 맞춤

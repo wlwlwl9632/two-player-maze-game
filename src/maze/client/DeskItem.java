@@ -49,4 +49,15 @@ public class DeskItem {
     public JComponent getContent() {
         return content;
     }
+
+    // 빛나는 중인지 (예: 해킹할 수 있을 때 핸드폰). 바꾼 뒤에는 DeskPanel을 다시 그린다
+    private boolean glowing = false;
+
+    public boolean isGlowing() {
+        return glowing;
+    }
+
+    public void setGlowing(boolean glowing) {
+        this.glowing = glowing;
+    }
 }

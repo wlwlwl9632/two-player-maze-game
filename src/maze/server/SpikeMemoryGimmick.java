@@ -15,9 +15,12 @@ import maze.common.Protocol;
 public class SpikeMemoryGimmick extends Gimmick {
 
     private static final int PREVIEW_SECONDS = 5;
+    private static final int ASSIST_SIGHT = 1;     // 해킹 도움: 어두운 방 시야를 한 칸 넓힘
 
     // 이 시각 전까지는 이동을 막는다 (5초 공개 중)
     private long previewUntil = 0;
+    // 해킹 도움을 받았는지 (받았으면 이 방에 다시 들어와도 넓은 시야를 다시 보낸다)
+    private boolean assisted = false;
 
     public SpikeMemoryGimmick(GameRoom room, MazeMap map) {
         super(room, map);
@@ -30,12 +33,31 @@ public class SpikeMemoryGimmick extends Gimmick {
             return;
         }
         startPreview();
+        // 도움을 받은 방이면 넓은 시야도 다시 (러너 화면은 방을 옮길 때 시야를 원래대로 되돌림)
+        if (assisted) {
+            sendToRunner(Protocol.SIGHT + ASSIST_SIGHT);
+        }
     }
 
     // 5초 공개 시작: 서버는 이동을 막고, 러너 화면은 방 전체를 보여 준 뒤 어두워진다
     private void startPreview() {
         previewUntil = System.currentTimeMillis() + PREVIEW_SECONDS * 1000L;
         sendToRunner(Protocol.PREVIEW + PREVIEW_SECONDS);
+    }
+
+    // 관찰자 도움을 받을 수 있는 기믹 (러너 혼자 푸는 B)
+    @Override
+    public boolean canAssist() {
+        return true;
+    }
+
+    // 해킹 성공: 어두운 방에서 보이는 범위가 한 칸 넓어진다 (이 방에 있는 동안 계속)
+    // 실패 후 재도전(reset)해도 그대로 유지된다
+    @Override
+    public void onAssist() {
+        assisted = true;
+        sendToRunner(Protocol.SIGHT + ASSIST_SIGHT);
+        sendAssistEffect("러너의 시야가 한 칸 넓어집니다");
     }
 
     @Override

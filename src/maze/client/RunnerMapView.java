@@ -118,6 +118,7 @@ public class RunnerMapView extends JComponent {
     // 그 뒤에는 darkRoom이면 시야를 아주 좁게. 방을 옮기거나(setMap) 기믹을 풀면(endDarkRoom) 원래대로
     private long previewUntil = 0;
     private boolean darkRoom = false;
+    private double darkSight = DARK_ROOM_RADIUS;   // 어두운 방 시야 (해킹 도움 SIGHT로 넓어짐)
 
     private final Timer frameTimer;
 
@@ -190,6 +191,7 @@ public class RunnerMapView extends JComponent {
         // 다른 방이므로 기억 가시방 효과도 끝 (그 방의 기믹이 필요하면 PREVIEW를 다시 보낸다)
         previewUntil = 0;
         darkRoom = false;
+        darkSight = DARK_ROOM_RADIUS;   // 넓힌 시야도 원래대로 (도움 받은 방이면 서버가 다시 SIGHT를 보냄)
         // 다른 방이므로 걷던 애니메이션은 버리고, 다음 POS에서 바로 놓는다
         pending.clear();
         stepping = false;
@@ -249,6 +251,11 @@ public class RunnerMapView extends JComponent {
     public void startPreview(int seconds) {
         previewUntil = System.currentTimeMillis() + seconds * 1000L;
         darkRoom = true;
+    }
+
+    // 해킹 도움: 어두운 방 시야를 cells칸 넓힘 (SIGHT)
+    public void widenDarkSight(int cells) {
+        darkSight = DARK_ROOM_RADIUS + cells;
     }
 
     // 기믹을 풀었음: 시야를 원래대로 (GIMMICK_CLEAR)
@@ -538,7 +545,7 @@ public class RunnerMapView extends JComponent {
             }
             Composite oldComposite = g2.getComposite();
             if (bright < 1f) {
-            float radius = (float) (cellH * (darkRoom ? DARK_ROOM_RADIUS : LIGHT_RADIUS));
+            float radius = (float) (cellH * (darkRoom ? darkSight : LIGHT_RADIUS));
             // 기억 가시방은 밝은 영역 밖을 완전히 검게 (조금이라도 비치면 가시가 보여 기억할 필요가 없어짐)
             int edgeAlpha = darkRoom ? 255 : 238;
             g2.setComposite(AlphaComposite.SrcOver.derive(1f - bright));

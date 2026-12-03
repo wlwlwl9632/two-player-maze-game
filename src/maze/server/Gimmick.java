@@ -36,6 +36,25 @@ public abstract class Gimmick {
         cleared = true;
     }
 
+    // ---- 관찰자 도움 (해킹) ----
+    private boolean assistUsed = false;  // 이 기믹에 도움을 썼는지 (성공 · 실패 상관없이 1번)
+
+    // 관찰자 도움을 받을 수 있는 기믹인지. 러너 혼자 푸는 기믹(B)만 true로 덮어쓴다
+    public boolean canAssist() {
+        return false;
+    }
+
+    // 도움을 썼는지. reset()(실패 후 재도전)에서도 지우지 않는다 → 기믹당 1번
+    // 게임 오버 뒤에는 GameRoom이 기믹 객체를 새로 만들므로 다시 1번 생긴다
+    public boolean isAssistUsed() {
+        return assistUsed;
+    }
+
+    // GameRoom.handleAssist()만 부른다
+    void setAssistUsed() {
+        assistUsed = true;
+    }
+
     // ---- 기믹에서 쓰는 도구 (자기 자신을 함께 넘겨서, 지금 방의 기믹일 때만 처리됨) ----
 
     // 서버 창에 기록 (이것만은 지금 방 기믹이 아니어도 남는다). 예: 데이터 파일을 못 읽음
@@ -292,6 +311,16 @@ public abstract class Gimmick {
     // 다시 도전할 수 있게 처음 상태로: 정답 새로 뽑기, 러너를 입구로(returnToEntrance) 등
     // 게임 오버가 되면 불리지 않는다 (그때는 게임 전체가 처음부터)
     public void reset() {
+    }
+
+    // 관찰자가 해킹에 성공했을 때 (ASSIST:OK). 기믹마다 효과를 적용하고 sendAssistEffect로 알린다
+    // "썼음" 표시와 ASSIST_END는 GameRoom이 먼저 해 둔다. 실패(ASSIST:FAIL)면 불리지 않는다
+    public void onAssist() {
+    }
+
+    // 도움 효과 안내를 두 화면에 (예: "방 전체를 2초 더 봅니다")
+    protected void sendAssistEffect(String text) {
+        broadcast(Protocol.ASSIST_EFFECT + text);
     }
 
     // ---------------- 이름으로 기믹 만들기 ----------------

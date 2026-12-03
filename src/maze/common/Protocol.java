@@ -150,6 +150,20 @@ public class Protocol {
     // 서버 → 러너만: 지금 방 전체를 n초 동안 보여 준 뒤, 그 방에서는 시야를 아주 좁게 (기억 가시방)
     // 보여 주는 동안 이동은 서버가 막는다. 기믹을 풀면(GIMMICK_CLEAR) · 방을 옮기면(ROOM) 시야가 원래대로
     public static final String PREVIEW = "PREVIEW:";              // PREVIEW:초
+    // 서버 → 러너만: 어두운 방(PREVIEW 뒤)에서 보이는 범위를 n칸 넓힘 (해킹 도움). 방을 옮기면 원래대로
+    public static final String SIGHT = "SIGHT:";                  // SIGHT:칸
+
+    // 관찰자 도움 (해킹). 러너 혼자 푸는 기믹(B)에만, 기믹당 1번
+    // 서버 → 관찰자 : 지금 방 기믹에 도움을 쓸 수 있음 (핸드폰이 빛남) / 더는 못 씀 (방 이동 · 풀림 · 썼음)
+    public static final String ASSIST_READY = "ASSIST_READY:";    // ASSIST_READY:HACK
+    public static final String HACK = "HACK";
+    public static final String ASSIST_END = "ASSIST_END";
+    // 관찰자 → 서버 : 해킹 결과 (판정은 관찰자 클라이언트)
+    public static final String ASSIST = "ASSIST:";                // ASSIST:OK 또는 ASSIST:FAIL
+    public static final String ASSIST_OK = "OK";
+    public static final String ASSIST_FAIL = "FAIL";
+    // 서버 → 둘 다 : 도움 효과 안내 (채팅에 한 줄)
+    public static final String ASSIST_EFFECT = "ASSIST_EFFECT:";  // ASSIST_EFFECT:설명
 
     // 방향
     public static final String UP = "UP";
