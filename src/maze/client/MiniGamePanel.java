@@ -37,6 +37,8 @@ import maze.common.Stopwatch;
 //          (화면 숫자는 보기용. 판정은 서버가 자기 시계 + 같은 공식 maze.common.Stopwatch로)
 //   타이밍형 ROULETTE  내용 = 1배 속도(ms). 칸 3개(RouletteReels), 키를 누를 때마다 왼쪽 칸부터 멈춤 → ANSWER:칸번호:그림
 //          (멈춘 그림은 화면이 정함. 서버는 순서 · 7인지만 확인. MINIGAME_UPDATE:속도 → 안 멈춘 칸 속도 바꿈)
+//   선택형  BOMB     내용 = 전구 모양|전구 색|자른 전선,…  폭탄 그림(BombView) + 전선 버튼 5개 → ANSWER:전선 색
+//          (MINIGAME_UPDATE도 같은 모양 → 새 전구, 자른 전선 버튼은 막힘)
 //
 // 모달 창(JOptionPane)이 아니라 화면 안의 패널인 이유:
 //   창이 떠 있어도 채팅을 칠 수 있어야 하고(관찰자에게 설명), 서버가 닫거나 다음 문제로 바꿀 수 있어야 해서
@@ -67,6 +69,9 @@ public class MiniGamePanel extends JPanel {
 
     // 타이밍형 (룰렛)
     private final RouletteReels reels = new RouletteReels();
+
+    // 선택형 (폭탄): 폭탄 그림. 이 창에서는 문제 글 자리(가운데)에 들어간다
+    private final BombView bombView = new BombView();
     private boolean stopKeyHeld = false;   // 멈춤 키를 누르고 있는 중 (꾹 누르면 반복 입력이 와서 세 칸이 한꺼번에 멈추지 않게)
 
     private String title = "";
@@ -112,7 +117,8 @@ public class MiniGamePanel extends JPanel {
 
             @Override
             public void actionPerformed(ActionEvent e) {
-                if (Protocol.MG_CHOICE.equals(kind) || Protocol.MG_CONFIRM.equals(kind)) {
+                if (Protocol.MG_CHOICE.equals(kind) || Protocol.MG_CONFIRM.equals(kind)
+                        || Protocol.MG_BOMB.equals(kind)) {
                     close();
                 }
             }
@@ -132,6 +138,8 @@ public class MiniGamePanel extends JPanel {
         remove(hint);
         remove(clock);
         remove(reels);
+        remove(bombView);
+        add(promptText, BorderLayout.CENTER);    // 폭탄 창이 빼 두었을 수 있음
 
         if (isInputKind(kind)) {
             title = inputTitle(kind);
@@ -161,6 +169,21 @@ public class MiniGamePanel extends JPanel {
             add(buttonRow, BorderLayout.SOUTH);
             hint.setText("Esc: 닫기");
             add(hint, BorderLayout.NORTH);
+        } else if (kind.equals(Protocol.MG_BOMB)) {
+            title = "폭탄 - 전구를 관찰자에게 설명하세요";
+            remove(promptText);
+            add(bombView, BorderLayout.CENTER);
+            bombView.show(content);
+            buttonRow.removeAll();
+            for (String color : Protocol.BOMB_COLORS) {
+                ChatPanel.AccentButton b = choiceButton(color, color);
+                b.setBorder(BorderFactory.createEmptyBorder(6, 10, 6, 10));   // 5개가 한 줄에 들어가게
+                buttonRow.add(b);
+            }
+            enableWires();
+            add(buttonRow, BorderLayout.SOUTH);
+            hint.setText("자를 전선을 누르세요. 틀리면 펑!   Esc: 닫기");
+            add(hint, BorderLayout.NORTH);
         } else if (kind.equals(Protocol.MG_STOPWATCH)) {
             title = "스톱워치";
             promptText.setText(content);
@@ -179,7 +202,7 @@ public class MiniGamePanel extends JPanel {
             reels.start(parseSpeed(content));
             clockTimer.start();
         } else {
-            // 아직 만들지 않은 종류 (폭탄 등): 창을 열지 않는다
+            // 모르는 종류: 창을 열지 않는다
             // 다른 창이 떠 있던 중이면 그 창도 닫는다 (안 그러면 빈 창이 화면에 남고 키는 미로로 감)
             this.kind = null;
             waiting = false;
@@ -206,6 +229,13 @@ public class MiniGamePanel extends JPanel {
         if (Protocol.MG_ROULETTE.equals(kind)) {
             reels.setSpeed(parseSpeed(content));   // 룰렛은 내용 = 새 속도 (해킹으로 느려짐)
             hint.setText("느려졌다! 왼쪽 Ctrl 또는 Space: 왼쪽 칸부터 하나씩 멈춤");
+            return;
+        }
+        if (Protocol.MG_BOMB.equals(kind)) {
+            bombView.show(content);     // 새 전구 · 자른 전선
+            enableWires();
+            waiting = false;
+            repaint();
             return;
         }
         if (Protocol.MG_STOPWATCH.equals(kind)) {
@@ -365,6 +395,13 @@ public class MiniGamePanel extends JPanel {
         showClock();
         hint.setText("판정 중…");
         answerSender.accept(Protocol.MG_STOP);
+    }
+
+    // 폭탄: 아직 안 자른 전선 버튼만 누를 수 있게 (버튼 글 = 전선 색)
+    private void enableWires() {
+        for (java.awt.Component c : buttonRow.getComponents()) {
+            c.setEnabled(!bombView.isCut(((ChatPanel.AccentButton) c).getText()));
+        }
     }
 
     // 선택형 · 확인형 버튼 하나

@@ -118,6 +118,10 @@ public class Protocol {
     public static final String MG_STOP = "STOP";
     public static final String MG_ROULETTE = "ROULETTE";          // 타이밍형: 룰렛 777. 내용 = 1배 속도(ms) → ANSWER:칸번호:그림 (1부터)
                                                                   //   MINIGAME_UPDATE:속도 → 안 멈춘 칸 속도만 바뀜 (해킹)
+    public static final String MG_BOMB = "BOMB";                  // 선택형: 폭탄 (13번). 내용 = 전구 모양|전구 색|자른 전선,자른 전선… → ANSWER:전선 색
+                                                                  //   MINIGAME_UPDATE도 같은 모양 (전선을 하나 자를 때마다 새 전구)
+    public static final String[] BOMB_SHAPES = { "네모", "원", "타원" };
+    public static final String[] BOMB_COLORS = { "빨강", "주황", "노랑", "초록", "파랑" };   // 전구 색 = 전선 색
     // 색 바닥 (서버 → 러너, 5번 동물 색 바닥): COLORS:줄0:줄1:… 줄마다 칸 하나에 숫자 한 글자
     //   0 색 없음 · 1 빨강 · 2 파랑 · 3 초록 · 4 검정 · 5 흰색.  "COLORS:"만 오면 색을 모두 지움
     public static final String COLORS = "COLORS:";

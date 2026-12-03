@@ -326,6 +326,8 @@ public abstract class Gimmick {
                 return new WantedManGimmick(room, map);
             case "shop":
                 return new ShopGimmick(room, map);
+            case "bomb":
+                return new BombGimmick(room, map);
             default:
                 return null;
         }
