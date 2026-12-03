@@ -45,7 +45,8 @@ public class ObserverGameScreen extends JPanel {
 
     private final DeskPanel desk = new DeskPanel();
     private final ObserverMapView mapView;
-    private final BookView book = new BookView();
+    private final BookView book = new BookView("/book/guide/index.txt");
+    private final PosterView poster = new PosterView();
     private final HpView hpView = new HpView();
 
     // ---- 관찰자 도움 (해킹) ----
@@ -80,18 +81,29 @@ public class ObserverGameScreen extends JPanel {
                 "/images/desk/phone.png", makePhoneContent());
         desk.addItem(phoneItem);
 
-        // 해석의 책: 러너가 알려 준 힌트 풀기 (퍼즐 단계에서 탭 추가)
-        book.addTab("문양", Theme.makeText(
-                "러너가 발견한 문양의 뜻이 적히는 곳입니다.\n(퍼즐 단계에서 채워질 예정)",
-                Theme.TEXT_DIM, 12));
+        // 해석의 책: 러너가 알려 준 힌트 풀기 (쪽은 src/book/guide/index.txt에서 읽음)
         desk.addItem(new DeskItem("해석의 책",
                 new Rectangle(176, 96, 156, 112), new Color(0x6B2E2E),
                 "/images/desk/book.png", book));
 
+        // 현상수배 포스터 (기믹 11번. 그림은 WANTED 메시지로 바뀜)
+        desk.addItem(new DeskItem("현상수배",
+                new Rectangle(380, 36, 84, 112), new Color(0xB89B62),
+                "/images/desk/poster.png", poster));
+
+        // 동화책 더미 (기믹 8번. 책 목록은 src/book/shelf.txt)
+        desk.addItem(new DeskItem("동화책",
+                new Rectangle(176, 252, 132, 84), new Color(0x2E5B6B),
+                "/images/desk/storybooks.png", new StoryShelf("/book/shelf.txt")));
+
         // 새 물건(쪽지 등)은 여기에 desk.addItem(...) 한 줄을 추가하면 된다
+        // (비워 둔 자리: 카드판(기믹 7번) ≈ new Rectangle(360, 232, 110, 96))
 
         desk.setBounds(MARGIN, MARGIN, deskW, deskH);
         add(desk);
+        // 카드판 (카드 짝 맞추기). 러너가 카드 방에 들어오면 저절로 펼쳐진다 (onCard)
+        cardItem = new DeskItem("카드판", new Rectangle(360, 232, 110, 96), new Color(0x2F5D3A), cardBoard);
+        desk.addItem(cardItem);
 
         // ---- 오른쪽 ----
 
@@ -212,6 +224,25 @@ public class ObserverGameScreen extends JPanel {
         return book;
     }
 
+    // ---- 카드판 (카드 짝 맞추기, 지형주) ----
+    private final CardBoard cardBoard = new CardBoard();
+    private DeskItem cardItem;
+
+    // 카드판에서 고른 카드를 서버로 보낼 때 쓴다 (ClientView가 넣어 줌)
+    public void setNetwork(NetworkClient network) {
+        cardBoard.setNetwork(network);
+    }
+
+    // CARD: 뒷부분 ("차례:카드10장:남은기회"). 빈 글이면 카드판을 비움 (러너가 카드 방을 나감)
+    // 5초 공개가 시작될 때 (카드 방에 막 들어옴 · 실패 후 다시 섞음) 카드판을 펼쳐서 공개를 놓치지 않게
+    public void onCard(String data) {
+        boolean wasShowing = maze.common.Protocol.CARD_SHOW.equals(cardBoard.getTurn());
+        cardBoard.setState(data);
+        if (!wasShowing && maze.common.Protocol.CARD_SHOW.equals(cardBoard.getTurn())) {
+            desk.open(cardItem);
+        }
+    }
+
     // ---------------- 서버 메시지 반영 ----------------
     // 핸드폰을 펼치지 않았을 때도 지도는 계속 갱신된다 (펼치면 최신 상태가 보임)
 
@@ -227,5 +258,11 @@ public class ObserverGameScreen extends JPanel {
     // GAME_RESET: 가 본 방을 모두 지움 (뒤이어 시작 방 ROOM이 다시 온다)
     public void onReset() {
         mapView.reset();
+        poster.setWanted(0);
+    }
+
+    // 현상수배 포스터의 수배자 (WANTED:번호, 0 = 없음)
+    public void onWanted(int number) {
+        poster.setWanted(number);
     }
 }
