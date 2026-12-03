@@ -84,6 +84,8 @@ public class ClientView extends JFrame {
     private int runnerY = -1;
     private String runnerDir = Protocol.UP;
     private int runnerHp = Protocol.MAX_HP;
+    // 현상수배 포스터의 수배자 번호 (관찰자 화면이 생기기 전에 와도 저장해 둠, 0 = 없음)
+    private int wantedNumber = 0;
     // 생성자
     public ClientView(String ip_addr, String port_no) {
         setTitle("Guide And Runner");
@@ -447,7 +449,8 @@ public class ClientView extends JFrame {
             if (view() != null) {
                 view().onReset();
             }
-            // 관찰자 지도의 가 본 방을 지움 (뒤이어 시작 방 ROOM이 온다)
+            // 관찰자 지도의 가 본 방을 지움 (뒤이어 시작 방 ROOM이 온다) · 포스터도 비움
+            wantedNumber = 0;
             if (observerScreen != null) {
                 observerScreen.onReset();
             }
@@ -524,6 +527,17 @@ public class ClientView extends JFrame {
             String[] data = msg.split(":", 3);
             if (data.length == 3 && runnerScreen != null) {
                 runnerScreen.addInteraction("[조사]", data[1], data[2], false);
+            }
+        }
+
+        // 현상수배 포스터 (WANTED:번호, 관찰자만 받음. 0 = 수배자 없음)
+        else if (msg.startsWith(Protocol.WANTED)) {
+            String[] data = msg.split(":");
+            if (data.length == 2) {
+                wantedNumber = Integer.parseInt(data[1]);
+                if (observerScreen != null) {
+                    observerScreen.onWanted(wantedNumber);
+                }
             }
         }
 
@@ -878,6 +892,7 @@ public class ClientView extends JFrame {
             observerScreen.onRoom(roomX, roomY);
         }
         observerScreen.onHp(runnerHp);
+        observerScreen.onWanted(wantedNumber);
         // 게임이 기계 방에서 시작하면 (테스트용 시작 방) 바로 미로 화면으로
         if (roomX >= 0) {
             updateObserverRoomView(currentRoom());

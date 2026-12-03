@@ -3,68 +3,126 @@ package maze.client;
 import java.awt.BorderLayout;
 import java.awt.CardLayout;
 import java.awt.Color;
-import java.awt.FlowLayout;
 import java.awt.Font;
+import java.io.IOException;
 import java.util.ArrayList;
 import java.util.List;
 
 import javax.swing.BorderFactory;
 import javax.swing.JButton;
 import javax.swing.JComponent;
+import javax.swing.JLabel;
 import javax.swing.JPanel;
+import javax.swing.JScrollPane;
+import javax.swing.SwingConstants;
 
-// 해석의 책 (책상 위 책을 펼치면 보인다)
-// 위쪽 탭 버튼 + 아래쪽 내용. CardLayout으로 한 장씩 보여 준다
-// 퍼즐 단계에서 문양 · 레버 · 함정 등 탭을 addTab()으로 추가한다
+// 책 한 권 (해석의 책, 동화책). 진짜 책처럼 한 쪽씩 넘겨 본다
+//
+//  ┌ 쪽 제목 ───────────────────┐
+//  │ 내용 (길면 스크롤)          │
+//  └ [◀ 이전]   3 / 8쪽   [다음 ▶] ┘
+//
+// 쪽 내용은 책 파일(src/book/.../index.txt)에서 읽는다 → BookLoader.
+// 쪽을 늘리려면 코드는 그대로 두고 쪽 파일 + 목차 한 줄만 추가하면 된다
 public class BookView extends JPanel {
 
     private static final long serialVersionUID = 1L;
 
-    private final JPanel tabButtons;
-    private final CardLayout tabLayout = new CardLayout();
-    private final JPanel tabPages;
-    private final List<JButton> tabList = new ArrayList<>();
+    private final CardLayout pageLayout = new CardLayout();
+    private final JPanel pageArea = Theme.clear(new JPanel(pageLayout));
+    private final JLabel titleLabel = new JLabel();
+    private final JLabel pageLabel = new JLabel("", SwingConstants.CENTER);
+    private final JButton prevButton = makeButton("◀ 이전");
+    private final JButton nextButton = makeButton("다음 ▶");
 
-    public BookView() {
+    private final List<String> titles = new ArrayList<>();
+    private String bookTitle = "";
+    private int current = 0;
+
+    // indexPath 예: "/book/guide/index.txt"
+    public BookView(String indexPath) {
         setLayout(new BorderLayout());
         setBackground(Theme.PANEL);
-        setBorder(BorderFactory.createEmptyBorder(10, 12, 12, 12));
+        setBorder(BorderFactory.createEmptyBorder(8, 12, 8, 12));
 
-        tabButtons = Theme.clear(new JPanel(new FlowLayout(FlowLayout.LEFT, 0, 0)));
-        tabPages = Theme.clear(new JPanel(tabLayout));
-        tabPages.setBorder(BorderFactory.createEmptyBorder(10, 0, 0, 0));
-        add(tabButtons, BorderLayout.NORTH);
-        add(tabPages, BorderLayout.CENTER);
+        titleLabel.setFont(Theme.font(Font.BOLD, 15));
+        titleLabel.setForeground(Theme.GOLD);
+        titleLabel.setBorder(BorderFactory.createEmptyBorder(0, 0, 6, 0));
+        add(titleLabel, BorderLayout.NORTH);
+        add(pageArea, BorderLayout.CENTER);
+
+        JPanel nav = Theme.clear(new JPanel(new BorderLayout()));
+        nav.setBorder(BorderFactory.createEmptyBorder(6, 0, 0, 0));
+        pageLabel.setFont(Theme.font(Font.PLAIN, 12));
+        pageLabel.setForeground(Theme.TEXT_DIM);
+        prevButton.addActionListener(e -> showPage(current - 1));
+        nextButton.addActionListener(e -> showPage(current + 1));
+        nav.add(prevButton, BorderLayout.WEST);
+        nav.add(pageLabel, BorderLayout.CENTER);
+        nav.add(nextButton, BorderLayout.EAST);
+        add(nav, BorderLayout.SOUTH);
+
+        try {
+            BookLoader loader = new BookLoader(indexPath);
+            bookTitle = loader.getBookTitle();
+            for (BookLoader.Page page : loader.getPages()) {
+                addPage(page.title, page.content);
+            }
+        } catch (IOException e) {
+            // 목차를 못 읽어도 게임은 계속 (책에 이유만 보여 줌)
+            System.out.println("책 목차 읽기 실패: " + e.getMessage());
+            addPage("책을 읽지 못했습니다", Theme.makeText(e.getMessage(), new Color(0xFF7A7A), 12));
+        }
+        showPage(0);
     }
 
-    // 탭 하나 추가. 새 퍼즐 정보가 생기면 이 메서드만 부르면 된다
-    public void addTab(String name, JComponent page) {
-        JButton button = new JButton(name);
-        button.setFont(Theme.font(Font.BOLD, 12));
-        button.setFocusable(false);           // 눌러도 채팅 입력창 포커스 유지
-        button.setBorder(BorderFactory.createEmptyBorder(5, 12, 5, 12));
-        button.addActionListener(e -> showTab(name));
-
-        tabButtons.add(button);
-        tabList.add(button);
-        tabPages.add(page, name);
-
-        // 처음 추가한 탭은 바로 보여 주고, 나중에 추가한 탭은 선택 안 된 색으로
-        if (tabList.size() == 1) {
-            showTab(name);
-        } else {
-            button.setBackground(Theme.FIELD);
-            button.setForeground(Theme.TEXT_DIM);
-        }
+    // 쪽 하나 추가 (맨 뒤에). 내용이 길면 스크롤된다
+    public void addPage(String title, JComponent content) {
+        JScrollPane scroll = new JScrollPane(content);
+        Theme.styleScrollPane(scroll, Theme.PANEL);
+        scroll.getViewport().setOpaque(false);
+        scroll.setOpaque(false);
+        // CardLayout은 이름으로 쪽을 찾는다 → 제목이 같은 쪽이 있어도 겹치지 않게 번호를 이름으로
+        pageArea.add(scroll, String.valueOf(titles.size()));
+        titles.add(title == null ? "" : title);
+        showPage(current);   // 쪽 수 표시 갱신
     }
 
-    // 선택한 탭만 보여 주고, 탭 버튼 색으로 선택 여부 표시
-    private void showTab(String name) {
-        tabLayout.show(tabPages, name);
-        for (JButton b : tabList) {
-            boolean selected = b.getText().equals(name);
-            b.setBackground(selected ? Theme.ACCENT : Theme.FIELD);
-            b.setForeground(selected ? Color.WHITE : Theme.TEXT_DIM);
+    public String getBookTitle() {
+        return bookTitle;
+    }
+
+    public int getPageCount() {
+        return titles.size();
+    }
+
+    public int getCurrentPage() {
+        return current;
+    }
+
+    // index: 0부터. 범위 밖이면 끝 쪽에 멈춤
+    public void showPage(int index) {
+        if (titles.isEmpty()) {
+            return;
         }
+        current = Math.max(0, Math.min(index, titles.size() - 1));
+        pageLayout.show(pageArea, String.valueOf(current));
+
+        // 제목 없는 쪽(동화책)은 책 제목을 보여 줌
+        String title = titles.get(current);
+        titleLabel.setText(title.isEmpty() ? bookTitle : title);
+        pageLabel.setText((current + 1) + " / " + titles.size() + "쪽");
+        prevButton.setEnabled(current > 0);
+        nextButton.setEnabled(current < titles.size() - 1);
+    }
+
+    private static JButton makeButton(String text) {
+        JButton b = new JButton(text);
+        b.setFont(Theme.font(Font.BOLD, 12));
+        b.setFocusable(false);           // 눌러도 채팅 입력창 포커스 유지
+        b.setBackground(Theme.FIELD);
+        b.setForeground(Theme.TEXT);
+        b.setBorder(BorderFactory.createEmptyBorder(5, 12, 5, 12));
+        return b;
     }
 }

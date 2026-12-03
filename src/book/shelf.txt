@@ -1,0 +1,5 @@
+// 책상 위 동화책 더미. 한 줄 = 동화책 한 권의 목차 파일
+// 새 동화책: 폴더(예: story4)에 index.txt와 쪽 파일을 만들고 여기에 한 줄 추가
+/book/story1/index.txt
+/book/story2/index.txt
+/book/story3/index.txt
