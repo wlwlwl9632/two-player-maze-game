@@ -315,6 +315,8 @@ public abstract class Gimmick {
                 return new CardMatchGimmick(room, map);
             case "liar_doll":
                 return new LiarDollGimmick(room, map);
+            case "hidden_lever":
+                return new HiddenLeverGimmick(room, map);
             default:
                 return null;
         }
