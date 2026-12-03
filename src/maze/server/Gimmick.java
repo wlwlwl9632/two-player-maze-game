@@ -64,6 +64,11 @@ public abstract class Gimmick {
         room.sendToRunner(this, msg);
     }
 
+    // 관찰자에게만 (러너가 알면 안 되는 것. 예: 현상수배 포스터 WANTED)
+    protected void sendToObserver(String msg) {
+        room.sendToObserver(this, msg);
+    }
+
     protected void broadcast(String msg) {
         room.broadcastFrom(this, msg);
     }
@@ -317,6 +322,8 @@ public abstract class Gimmick {
                 return new LiarDollGimmick(room, map);
             case "hidden_lever":
                 return new HiddenLeverGimmick(room, map);
+            case "wanted_man":
+                return new WantedManGimmick(room, map);
             default:
                 return null;
         }

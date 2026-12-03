@@ -160,8 +160,9 @@ public class RunnerMapView extends JComponent {
         // (기억 가시방처럼 어둠이 중요한 다른 기믹 방은 그대로 어둡다)
         String gimmickName = newMap.getProp("gimmick", "");
         // 카드 짝 맞추기 방도 밝게 (카드 10장을 한눈에 보고 외워야 하므로)
+        // 수상한 남자 방도 밝게 (남자 3명의 생김새를 보고 설명해야 하므로)
         if (gimmickName.equals("arrows") || gimmickName.equals("guard") || gimmickName.equals("fireball")
-                || gimmickName.equals("card_match")) {
+                || gimmickName.equals("card_match") || gimmickName.equals("wanted_man")) {
             lit = true;
             litTime = 0;
         }
@@ -810,6 +811,15 @@ public class RunnerMapView extends JComponent {
                     g2.setFont(Theme.font(Font.BOLD, Math.max(11, h / 4)));
                     String no = String.valueOf(tileIndex(MazeMap.DOLL, x, y) + 1);
                     g2.drawString(no, cx - g2.getFontMetrics().stringWidth(no) / 2, top + h * 4 / 5);
+                } else if (tile >= '1' && tile <= '4') {
+                    // 수상한 남자 (서버가 남자 자리 F를 그림 번호로 바꿈). 그림은 관찰자 현상수배 포스터와 같은 파일
+                    BufferedImage man = Theme.loadImage("/images/wanted/man" + tile + ".png");
+                    if (man != null) {
+                        RoundRectangle2D r = cellRect(x, y, 0);
+                        int mh = (int) r.getHeight();
+                        int mw = mh * man.getWidth() / man.getHeight();     // 그림 비율 그대로 (140x160)
+                        g2.drawImage(man, (int) (r.getCenterX() - mw / 2), (int) r.getY(), mw, mh, null);
+                    }
                 } else if (tile == MazeMap.ALTAR) {
                     // 제단 (임시 그림: 돌 받침, 지형주). 여기 서서 Ctrl = 위의 인형
                     RoundRectangle2D r = cellRect(x, y, 10);

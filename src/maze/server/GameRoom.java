@@ -700,6 +700,17 @@ public class GameRoom {
         }
     }
 
+    // 기믹 전용 메시지를 관찰자에게만 (예: 11번 WANTED — 러너가 받으면 안 되는 정답 그림)
+    synchronized void sendToObserver(Gimmick from, String msg) {
+        if (!isActive(from)) {
+            return;
+        }
+        UserService observer = getObserver();
+        if (observer != null) {
+            observer.WriteOne(msg);
+        }
+    }
+
     synchronized void broadcastFrom(Gimmick from, String msg) {
         if (!isActive(from)) {
             return;

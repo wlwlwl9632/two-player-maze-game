@@ -48,6 +48,7 @@ public class MazeMap {
     public static final char CARD = 'C';     // 카드 자리 (바닥처럼 지나감. 조사하면 그 카드를 뒤집음. 카드 짝 맞추기)
     public static final char DOLL = 'I';     // 인형 (거짓말하는 인형 기믹이 이동을 막음. 배경 그림은 바닥, 인형은 러너 화면이 그 위에 그림)
     public static final char ALTAR = 'A';    // 제단 (바닥처럼 지나감. 인형 바로 아래. 여기 서서 조사 = 그 인형과 상호작용)
+    public static final char MAN_SPOT = 'F';  // 남자 자리 (수상한 남자 기믹. 서버가 TILE로 그림 번호 '1'~'4'로 바꿔 세움. 지나갈 수 없음)
 
     public static boolean isGlyph(char t) {
         return t == GLYPH_TRIANGLE || t == GLYPH_SQUARE || t == GLYPH_CIRCLE
