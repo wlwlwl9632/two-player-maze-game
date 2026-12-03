@@ -494,6 +494,21 @@ public class RunnerGameScreen extends JPanel {
         miniGame.close();
     }
 
+    // 색 바닥 (COLORS:줄0:줄1:…, 빈 글이면 지움). 방을 옮기면 RunnerMapView.setMap이 지운다
+    public void onColors(String rows) {
+        mapView.setFloorColors(rows);
+    }
+
+    // 카드 짝 맞추기 (CARD:차례:카드10장:남은기회 중 카드 부분). 방을 옮기면 RunnerMapView.setMap이 지운다
+    public void onCards(String list) {
+        mapView.setCards(list);
+    }
+
+    // 물건 줍기 가게의 물건 (SHOP:물건,물건,,…). 방을 옮기면 RunnerMapView.setMap이 지운다
+    public void onShop(String list) {
+        mapView.setShop(list);
+    }
+
     // 기믹 제한 시간의 남은 초 (TIMER:초, 0이면 숨김)
     public void onTimer(int seconds) {
         timerBadge.setSeconds(seconds);

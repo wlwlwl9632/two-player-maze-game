@@ -325,6 +325,12 @@ public class ClientView extends JFrame {
                 if (observerScreen != null) {
                     observerScreen.onRoom(roomX, roomY);
                 }
+                // 카드판은 그 방에서만 (카드 방이면 서버가 ROOM 뒤에 CARD를 다시 보냄)
+                cardState = "";
+                if (observerScreen != null) {
+                    observerScreen.onCard("");
+                }
+                shopState = "";     // 가게 물건도 그 방에서만 (가게 방이면 서버가 다시 SHOP을 보냄)
                 // 관찰자: 기계 방이면 러너와 같은 미로 화면으로 (나오면 책상으로)
                 updateObserverRoomView(currentRoom());
             }
@@ -463,6 +469,35 @@ public class ClientView extends JFrame {
         else if (msg.startsWith(Protocol.TIMER)) {
             if (view() != null) {
                 view().onTimer(Integer.parseInt(msg.substring(Protocol.TIMER.length())));
+            }
+        }
+
+        // 카드 짝 맞추기 (둘 다 받음): CARD:차례:카드10장:남은기회
+        // 관찰자 화면은 GAME_START 1초 뒤에 만들어지므로 마지막 상태를 cardState에 두었다가 넣어 준다
+        else if (msg.startsWith(Protocol.CARD)) {
+            cardState = msg.substring(Protocol.CARD.length());
+            String[] data = cardState.split(":");
+            if (runnerScreen != null && data.length == 3) {
+                runnerScreen.onCards(data[1]);
+            }
+            if (observerScreen != null) {
+                observerScreen.onCard(cardState);
+            }
+        }
+
+        // 물건 줍기 가게 (러너만 받음, 12번): SHOP:물건,물건,,…  (빈칸 = 이미 담음)
+        // 러너 화면도 GAME_START 1초 뒤에 만들어지므로 shopState에 두었다가 넣어 준다
+        else if (msg.startsWith(Protocol.SHOP)) {
+            shopState = msg.substring(Protocol.SHOP.length());
+            if (runnerScreen != null) {
+                runnerScreen.onShop(shopState);
+            }
+        }
+
+        // 색 바닥 (러너만 받음, 5번 동물 색 바닥). "COLORS:"만 오면 지움
+        else if (msg.startsWith(Protocol.COLORS)) {
+            if (runnerScreen != null) {
+                runnerScreen.onColors(msg.substring(Protocol.COLORS.length()));
             }
         }
 
@@ -814,6 +849,12 @@ public class ClientView extends JFrame {
         }
     }
 
+    // 카드 짝 맞추기의 마지막 카드판 상태 ("차례:카드10장:남은기회", 카드 방이 아니면 "")
+    private String cardState = "";
+
+    // 물건 줍기 가게의 마지막 물건 목록 ("물건,물건,,…", 가게 방이 아니면 "")
+    private String shopState = "";
+
     // 전체 지도 (처음 부를 때 읽음). 화면 스레드와 이미지 미리 읽기 스레드가 함께 부르므로 synchronized
     private synchronized World getWorld() {
         if (world == null) {
@@ -859,6 +900,9 @@ public class ClientView extends JFrame {
                 observerRoomView.onPos(runnerX, runnerY, runnerDir);
             }
         }
+        // 카드판: 고른 카드를 보낼 길 + 화면이 만들어지기 전에 받은 카드 상태
+        observerScreen.setNetwork(network);
+        observerScreen.onCard(cardState);
     }
 
     // 러너 게임 화면 (미로 + 체력 + 목표 + 단서 + 채팅 + 상호작용)
@@ -882,5 +926,12 @@ public class ClientView extends JFrame {
             runnerScreen.onPos(runnerX, runnerY, runnerDir);
         }
         runnerScreen.onHp(runnerHp);
+        // 화면이 만들어지기 전에 받은 카드 (게임이 카드 방에서 시작할 때)
+        String[] card = cardState.split(":");
+        if (card.length == 3) {
+            runnerScreen.onCards(card[1]);
+        }
+        // 화면이 만들어지기 전에 받은 가게 물건 (게임이 가게 방에서 시작할 때)
+        runnerScreen.onShop(shopState);
     }
 }

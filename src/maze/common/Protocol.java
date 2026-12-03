@@ -118,6 +118,32 @@ public class Protocol {
     public static final String MG_STOP = "STOP";
     public static final String MG_ROULETTE = "ROULETTE";          // 타이밍형: 룰렛 777. 내용 = 1배 속도(ms) → ANSWER:칸번호:그림 (1부터)
                                                                   //   MINIGAME_UPDATE:속도 → 안 멈춘 칸 속도만 바뀜 (해킹)
+    public static final String MG_BOMB = "BOMB";                  // 선택형: 폭탄 (13번). 내용 = 전구 모양|전구 색|자른 전선,자른 전선… → ANSWER:전선 색
+                                                                  //   MINIGAME_UPDATE도 같은 모양 (전선을 하나 자를 때마다 새 전구)
+    public static final String[] BOMB_SHAPES = { "네모", "원", "타원" };
+    public static final String[] BOMB_COLORS = { "빨강", "주황", "노랑", "초록", "파랑" };   // 전구 색 = 전선 색
+    // 색 바닥 (서버 → 러너, 5번 동물 색 바닥): COLORS:줄0:줄1:… 줄마다 칸 하나에 숫자 한 글자
+    //   0 색 없음 · 1 빨강 · 2 파랑 · 3 초록 · 4 검정 · 5 흰색.  "COLORS:"만 오면 색을 모두 지움
+    public static final String COLORS = "COLORS:";
+    public static final String[] FLOOR_COLOR_NAMES = { "", "빨강", "파랑", "초록", "검정", "흰색" };
+    // 관찰자 → 서버: 관찰자가 지금 방 기믹에 직접 입력 (부품 ⑥). 지금은 카드 짝 맞추기만 씀
+    public static final String OBS = "OBS:";                      // OBS:내용 (예: OBS:CARD:3)
+    public static final int MAX_OBS_LENGTH = 100;
+    // 카드 짝 맞추기 (서버 → 둘 다): 카드판 전체 상태를 한 번에. 상태가 바뀔 때마다 다시 보냄
+    //   CARD:차례:카드10장:남은기회   카드는 ','로 나눔, 뒷면은 ?   (예: CARD:RUNNER:사과,?,?,포도,…:3)
+    //   차례: SHOW 외우는 중 · RUNNER · OBSERVER · WAIT 틀린 두 장을 보여 주는 중 · DONE 다 맞춤
+    //   "CARD:"만 오면 카드판을 지움 (클라이언트가 방을 옮길 때 스스로 지우므로 서버는 보내지 않음)
+    public static final String CARD = "CARD:";
+    public static final String CARD_PICK = "CARD:";               // OBS:CARD:번호 (0~9, 방의 C 칸을 위에서부터 줄 순서로)
+    public static final String CARD_SHOW = "SHOW";
+    public static final String CARD_WAIT = "WAIT";
+    public static final String CARD_DONE = "DONE";
+    public static final String CARD_BACK = "?";
+    public static final String[] CARD_FRUITS = { "사과", "바나나", "포도", "딸기", "수박" };
+    // 서버 → 러너만: 물건 줍기 가게의 물건 (기믹 12번)
+    //   SHOP:물건,물건,,물건…   방의 U 칸을 위에서부터 줄 순서로, 빈칸 = 이미 담음 (예: SHOP:가위,,우산,시계,…)
+    //   "SHOP:"만 오면 지움 (클라이언트가 방을 옮길 때 스스로 지우므로 서버는 보내지 않음)
+    public static final String SHOP = "SHOP:";
     // 지금 방의 칸 하나가 바뀜 (문 열림 등). 좌표는 지금 방 기준, 글자는 MazeMap의 칸 글자
     // 바뀐 칸이 있는 방에 다시 들어오면 ROOM 바로 뒤에 다시 보낸다
     public static final String TILE = "TILE:";                    // TILE:x:y:글자

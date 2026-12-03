@@ -645,6 +645,27 @@ public class GameRoom {
         gimmick.onAnswer(text);
     }
 
+    // 관찰자가 기믹에 직접 입력(OBS) (부품 ⑥): 지금 방의 기믹에게 넘긴다. 러너는 보낼 수 없다
+    public synchronized void handleObserver(UserService requester, String text) {
+        if (!playing || map == null) {
+            return;
+        }
+        if (!getRole(requester).equals(Protocol.OBSERVER)) {
+            return;
+        }
+        if (gimmick == null) {
+            return;
+        }
+        text = text.strip();
+        if (text.isEmpty()) {
+            return;
+        }
+        if (text.length() > Protocol.MAX_OBS_LENGTH) {
+            text = text.substring(0, Protocol.MAX_OBS_LENGTH);
+        }
+        gimmick.onObserver(text);
+    }
+
     // ---- 기믹이 부르는 메서드 (같은 패키지에서만, Gimmick의 sendClue · clear · fail을 통해) ----
     // from : 부른 기믹. 러너가 지금 있는 방의 기믹일 때만 처리한다
     //   → 나중에 타이머(라운드 · 제한 시간)를 쓰는 기믹이, 러너가 방을 나간 뒤나
@@ -676,6 +697,17 @@ public class GameRoom {
         UserService runner = getRunner();
         if (runner != null) {
             runner.WriteOne(msg);
+        }
+    }
+
+    // 기믹 전용 메시지를 관찰자에게만 (예: 11번 WANTED — 러너가 받으면 안 되는 정답 그림)
+    synchronized void sendToObserver(Gimmick from, String msg) {
+        if (!isActive(from)) {
+            return;
+        }
+        UserService observer = getObserver();
+        if (observer != null) {
+            observer.WriteOne(msg);
         }
     }
 
@@ -819,6 +851,15 @@ public class GameRoom {
     // 기믹이 서버 창에 기록을 남길 때 사용
     void log(String msg) {
         server.AppendText(msg);
+    }
+
+    // 러너가 지금 서 있는 칸 (기믹이 "발밑"을 판정할 때. 서버가 아는 위치가 기준)
+    int getRunnerX() {
+        return runnerX;
+    }
+
+    int getRunnerY() {
+        return runnerY;
     }
 
     // 방 가장자리(side 쪽)의 걸을 수 있는 칸 목록. 위 · 아래는 왼쪽부터, 왼쪽 · 오른쪽은 위부터

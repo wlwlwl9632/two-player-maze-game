@@ -64,6 +64,11 @@ public abstract class Gimmick {
         room.sendToRunner(this, msg);
     }
 
+    // 관찰자에게만 (러너가 알면 안 되는 것. 예: 현상수배 포스터 WANTED)
+    protected void sendToObserver(String msg) {
+        room.sendToObserver(this, msg);
+    }
+
     protected void broadcast(String msg) {
         room.broadcastFrom(this, msg);
     }
@@ -93,6 +98,15 @@ public abstract class Gimmick {
     // 바닥 계열 글자(. D X E 등)끼리만. 게임 오버 후에는 서버가 모두 원래대로 되돌린다
     protected void changeTile(int x, int y, char c) {
         room.changeTile(this, x, y, c);
+    }
+
+    // 러너가 지금 서 있는 칸 (서버가 아는 위치. 예: 시간이 다 됐을 때 발밑 색 판정)
+    protected int getRunnerX() {
+        return room.getRunnerX();
+    }
+
+    protected int getRunnerY() {
+        return room.getRunnerY();
     }
 
     // 러너를 이 방에 들어온 칸으로 돌려보냄 (reset()에서 쓰면 "처음부터 다시")
@@ -269,6 +283,11 @@ public abstract class Gimmick {
     public void onAnswer(String text) {
     }
 
+    // 관찰자가 기믹에 직접 입력했을 때 (OBS:내용, 부품 ⑥. 앞뒤 공백을 지운, 비어 있지 않은 글)
+    // 관찰자 화면이 보낸 값이라도 서버에서 다시 확인한다 (숫자인지, 범위 안인지, 지금 받을 차례인지)
+    public void onObserver(String text) {
+    }
+
     // 실패해서 목숨이 줄었지만 아직 살아 있을 때 (fail() 뒤에 GameRoom이 부른다)
     // 다시 도전할 수 있게 처음 상태로: 정답 새로 뽑기, 러너를 입구로(returnToEntrance) 등
     // 게임 오버가 되면 불리지 않는다 (그때는 게임 전체가 처음부터)
@@ -293,6 +312,22 @@ public abstract class Gimmick {
                 return new StopwatchGimmick(room, map);
             case "roulette":
                 return new RouletteGimmick(room, map);
+            case "color_floor":
+                return new ColorFloorGimmick(room, map);
+            case "note_calc":
+                return new NoteCalcGimmick(room, map);
+            case "card_match":
+                return new CardMatchGimmick(room, map);
+            case "liar_doll":
+                return new LiarDollGimmick(room, map);
+            case "hidden_lever":
+                return new HiddenLeverGimmick(room, map);
+            case "wanted_man":
+                return new WantedManGimmick(room, map);
+            case "shop":
+                return new ShopGimmick(room, map);
+            case "bomb":
+                return new BombGimmick(room, map);
             default:
                 return null;
         }
