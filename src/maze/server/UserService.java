@@ -119,6 +119,10 @@ public class UserService extends Thread {
             String text = msg.substring(Protocol.ANSWER.length());
             room.handleAnswer(this, text);
         }
+        // 관찰자 해킹 결과 (ASSIST:OK / ASSIST:FAIL)
+        else if (msg.startsWith(Protocol.ASSIST)) {
+            room.handleAssist(this, msg.substring(Protocol.ASSIST.length()).trim());
+        }
         // 관찰자 벽 방: 칸 클릭
         else if (msg.startsWith(Protocol.GUARD_CLICK)) {
             String[] xy = msg.substring(Protocol.GUARD_CLICK.length()).split(":");

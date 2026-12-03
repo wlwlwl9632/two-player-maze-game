@@ -1,6 +1,7 @@
 package maze.client;
 
 import java.awt.BorderLayout;
+import java.awt.CardLayout;
 import java.awt.Color;
 import java.awt.Dimension;
 import java.awt.Graphics;
@@ -8,8 +9,12 @@ import java.awt.GridBagLayout;
 import java.awt.Rectangle;
 
 import javax.swing.BorderFactory;
+import javax.swing.JButton;
 import javax.swing.JPanel;
 import javax.swing.JTextArea;
+import javax.swing.Timer;
+
+import maze.common.Protocol;
 
 // 관찰자 게임 화면
 //
@@ -36,14 +41,27 @@ public class ObserverGameScreen extends JPanel {
 
     // 핸드폰 안 지도 크기 (펼친 창 안에 들어가는 크기)
     private static final int PHONE_MAP_W = 440;
-    private static final int PHONE_MAP_H = 290;
+    private static final int PHONE_MAP_H = 280;   // 해킹 미로(HackPanel)와 같은 크기
 
     private final DeskPanel desk = new DeskPanel();
     private final ObserverMapView mapView;
     private final BookView book = new BookView();
     private final HpView hpView = new HpView();
 
-    public ObserverGameScreen(ChatPanel chatPanel) {
+    // ---- 관찰자 도움 (해킹) ----
+    private final NetworkClient network;
+    private final ChatPanel chatPanel;
+    private DeskItem phoneItem;
+    // 핸드폰 화면: 지도("map") ↔ 해킹 미로("hack")
+    private final CardLayout phoneCards = new CardLayout();
+    private final JPanel phoneScreen = Theme.clear(new JPanel(phoneCards));
+    private final HackPanel hackPanel = new HackPanel(this::onHackResult);
+    private final JButton hackButton = new JButton("해킹");
+    private boolean assistReady = false;    // 서버가 ASSIST_READY를 보냄 (아직 안 씀)
+
+    public ObserverGameScreen(ChatPanel chatPanel, NetworkClient network) {
+        this.chatPanel = chatPanel;
+        this.network = network;
         setLayout(null);
         setPreferredSize(new Dimension(WIDTH, HEIGHT));
         setBackground(Theme.BACKGROUND);
@@ -57,9 +75,10 @@ public class ObserverGameScreen extends JPanel {
 
         // 핸드폰: 러너가 가 본 방과 지금 있는 방 (방 단위 지도)
         mapView = new ObserverMapView(PHONE_MAP_W, PHONE_MAP_H);
-        desk.addItem(new DeskItem("핸드폰",
+        phoneItem = new DeskItem("핸드폰",
                 new Rectangle(28, 236, 84, 124), new Color(0x30343F),
-                "/images/desk/phone.png", makePhoneContent()));
+                "/images/desk/phone.png", makePhoneContent());
+        desk.addItem(phoneItem);
 
         // 해석의 책: 러너가 알려 준 힌트 풀기 (퍼즐 단계에서 탭 추가)
         book.addTab("문양", Theme.makeText(
@@ -103,22 +122,83 @@ public class ObserverGameScreen extends JPanel {
         add(chatPanel);
     }
 
-    // 핸드폰을 펼쳤을 때 보이는 내용: 지도 + 아래 설명 한 줄
+    // 핸드폰을 펼쳤을 때 보이는 내용: 지도(또는 해킹 미로) + 아래 설명 한 줄과 [해킹] 버튼
     private JPanel makePhoneContent() {
         JPanel phone = new JPanel(new BorderLayout());
         phone.setBackground(Theme.PANEL);
 
-        // 지도는 정해 둔 크기 그대로 가운데에 (GridBagLayout은 가운데 정렬)
-        JPanel center = Theme.clear(new JPanel(new GridBagLayout()));
-        center.add(mapView);
-        phone.add(center, BorderLayout.CENTER);
+        // 지도 · 미로는 정해 둔 크기 그대로 가운데에 (GridBagLayout은 가운데 정렬)
+        JPanel mapCard = Theme.clear(new JPanel(new GridBagLayout()));
+        mapCard.add(mapView);
+        JPanel hackCard = Theme.clear(new JPanel(new GridBagLayout()));
+        hackCard.add(hackPanel);
+        phoneScreen.add(mapCard, "map");
+        phoneScreen.add(hackCard, "hack");
+        phone.add(phoneScreen, BorderLayout.CENTER);
 
         JTextArea legend = Theme.makeText(
                 "주황 : 러너가 지금 있는 방   ·   회색 : 가 본 방",
                 Theme.TEXT_DIM, 11);
-        legend.setBorder(BorderFactory.createEmptyBorder(0, 12, 8, 12));
-        phone.add(legend, BorderLayout.SOUTH);
+        // [해킹]: 러너가 혼자 푸는 기믹 방에 있을 때만 눌림 (ASSIST_READY)
+        hackButton.setFont(Theme.font(java.awt.Font.BOLD, 12));
+        hackButton.setMargin(new java.awt.Insets(1, 10, 1, 10));   // 낮게 (핸드폰 화면 높이가 줄지 않게)
+        hackButton.setFocusable(false);     // 눌러도 채팅 입력창 포커스 유지
+        hackButton.setEnabled(false);
+        hackButton.addActionListener(e -> startHack());
+        JPanel bottom = Theme.clear(new JPanel(new BorderLayout()));
+        bottom.setBorder(BorderFactory.createEmptyBorder(0, 12, 8, 12));
+        bottom.add(legend, BorderLayout.CENTER);
+        bottom.add(hackButton, BorderLayout.EAST);
+        phone.add(bottom, BorderLayout.SOUTH);
         return phone;
+    }
+
+    // ---------------- 관찰자 도움 (해킹) ----------------
+
+    // ASSIST_READY:HACK — 러너가 혼자 푸는 기믹 방에 들어옴 → 핸드폰이 빛나고 [해킹]이 눌림
+    public void onAssistReady() {
+        assistReady = true;
+        phoneItem.setGlowing(true);
+        hackButton.setEnabled(true);
+        desk.repaint();
+        chatPanel.appendSystem("핸드폰이 빛납니다! 핸드폰을 펼쳐 [해킹]하면 러너를 도울 수 있습니다. (이 방에서 1번)");
+    }
+
+    // ASSIST_END — 더는 해킹할 수 없음 (방을 나감 · 기믹을 풂 · 이미 씀)
+    // 해킹하던 중이면 결과 없이 그만둔다 (서버로 아무것도 보내지 않음)
+    public void onAssistEnd() {
+        assistReady = false;
+        phoneItem.setGlowing(false);
+        hackButton.setEnabled(false);
+        desk.repaint();
+        if (hackPanel.isRunning()) {
+            hackPanel.cancel();
+            phoneCards.show(phoneScreen, "map");
+            chatPanel.appendSystem("러너가 방을 떠나 해킹이 끊겼습니다.");
+        }
+    }
+
+    // [해킹] 버튼: 미로를 열고 제한 시간 시작
+    private void startHack() {
+        if (!assistReady || hackPanel.isRunning()) {
+            return;
+        }
+        hackButton.setEnabled(false);       // 두 번 누르지 못하게
+        phoneItem.setGlowing(false);
+        phoneCards.show(phoneScreen, "hack");
+        hackPanel.start();
+    }
+
+    // 해킹 결과 (HackPanel이 판정). 서버로 보내고, 잠시 결과를 보여 준 뒤 지도로 돌아간다
+    private void onHackResult(boolean ok) {
+        assistReady = false;
+        network.send(Protocol.ASSIST + (ok ? Protocol.ASSIST_OK : Protocol.ASSIST_FAIL));
+        if (!ok) {
+            chatPanel.appendSystem("해킹에 실패했습니다. 이 방에서는 더 도울 수 없습니다.");
+        }
+        Timer back = new Timer(1500, e -> phoneCards.show(phoneScreen, "map"));
+        back.setRepeats(false);
+        back.start();
     }
 
     @Override

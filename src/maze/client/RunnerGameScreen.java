@@ -271,6 +271,11 @@ public class RunnerGameScreen extends JPanel {
         mapView.startPreview(seconds);
     }
 
+    // 해킹 도움: 어두운 방 시야를 cells칸 넓힘 (SIGHT:칸)
+    public void onSight(int cells) {
+        mapView.widenDarkSight(cells);
+    }
+
     // 지금 방 기믹을 풀었음: 어두운 시야 등 기믹 효과를 끝냄 (GIMMICK_CLEAR)
     public void onGimmickClear() {
         mapView.endDarkRoom();

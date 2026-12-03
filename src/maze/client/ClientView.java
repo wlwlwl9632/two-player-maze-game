@@ -494,6 +494,27 @@ public class ClientView extends JFrame {
         else if (msg.equals(Protocol.GIMMICK_FAIL)) {
             chatPanel.appendSystem("기믹에 실패했습니다.");
         }
+        // 해킹 도움: 어두운 방 시야 넓히기 (SIGHT:칸, 러너만 받음)
+        else if (msg.startsWith(Protocol.SIGHT)) {
+            if (runnerScreen != null) {
+                runnerScreen.onSight(Integer.parseInt(msg.substring(Protocol.SIGHT.length())));
+            }
+        }
+
+        // 관찰자 도움 (해킹). READY · END는 관찰자만 받음, EFFECT는 둘 다
+        else if (msg.startsWith(Protocol.ASSIST_READY)) {
+            if (observerScreen != null) {
+                observerScreen.onAssistReady();
+            }
+        }
+        else if (msg.equals(Protocol.ASSIST_END)) {
+            if (observerScreen != null) {
+                observerScreen.onAssistEnd();
+            }
+        }
+        else if (msg.startsWith(Protocol.ASSIST_EFFECT)) {
+            chatPanel.appendSystem("해킹 성공! " + msg.substring(Protocol.ASSIST_EFFECT.length()));
+        }
 
         // 상대방 연결 종료
         else if (msg.equals(Protocol.OPPONENT_DISCONNECTED)) {
@@ -800,7 +821,7 @@ public class ClientView extends JFrame {
     private void showObserverScreen() {
         // 채팅창을 역할 선택 화면에서 떼어 게임 화면으로 옮김
         layeredPane.remove(chatPanel);
-        observerScreen = new ObserverGameScreen(chatPanel);
+        observerScreen = new ObserverGameScreen(chatPanel, network);
         setContentPane(observerScreen);
         pack();
         setLocationRelativeTo(null);

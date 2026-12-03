@@ -16,6 +16,7 @@ import javax.swing.BorderFactory;
 import javax.swing.JButton;
 import javax.swing.JLabel;
 import javax.swing.JPanel;
+import javax.swing.Timer;
 
 // 관찰자의 책상
 // - 책상 위에 물건(DeskItem)들이 놓여 있다
@@ -56,6 +57,16 @@ public class DeskPanel extends JPanel {
         };
         addMouseListener(mouse);
         addMouseMotionListener(mouse);
+
+        // 빛나는 물건이 있으면 깜빡이도록 자주 다시 그린다 (없으면 아무 일도 안 함)
+        new Timer(60, e -> {
+            for (DeskItem item : items) {
+                if (item.isGlowing()) {
+                    repaint();
+                    return;
+                }
+            }
+        }).start();
     }
 
     // 책상에 물건 올려놓기
@@ -150,6 +161,17 @@ public class DeskPanel extends JPanel {
             // 그림자
             g.setColor(new Color(0, 0, 0, 90));
             g.fillRoundRect(r.x + 4, r.y + 5, r.width, r.height, 12, 12);
+
+            // 빛나는 물건: 둘레에 깜빡이는 빛 (약 1.2초 주기로 밝아졌다 어두워짐)
+            if (item.isGlowing()) {
+                double wave = (Math.sin(System.currentTimeMillis() / 1200.0 * Math.PI * 2) + 1) / 2;
+                int alpha = 60 + (int) (140 * wave);
+                for (int i = 1; i <= 3; i++) {
+                    g.setColor(new Color(0x5A, 0xE0, 0xFF, alpha / i));
+                    g.drawRoundRect(r.x - i * 3, r.y - i * 3, r.width + i * 6, r.height + i * 6, 16, 16);
+                    g.drawRoundRect(r.x - i * 3 + 1, r.y - i * 3 + 1, r.width + i * 6 - 2, r.height + i * 6 - 2, 16, 16);
+                }
+            }
 
             if (item.getImage() != null) {
                 g.drawImage(item.getImage(), r.x, r.y, r.width, r.height, null);

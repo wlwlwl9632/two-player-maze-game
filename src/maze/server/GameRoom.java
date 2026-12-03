@@ -588,6 +588,61 @@ public class GameRoom {
             gimmicks.put(key, gimmick);
         }
         gimmick.onEnter();
+        offerAssist();
+    }
+
+    // ---- 관찰자 도움 (해킹) ----
+
+    // ASSIST_READY를 보낸 기믹 (도움을 기다리는 중. 없으면 null)
+    // 관찰자의 ASSIST는 이 기믹이 지금 방 기믹일 때만 받는다
+    private Gimmick assistOffered;
+
+    // 지금 방 기믹이 도움을 받을 수 있으면 관찰자 핸드폰을 빛나게 한다 (ASSIST_READY:HACK)
+    // B 기믹이고, 아직 안 풀었고, 아직 안 썼을 때만
+    private void offerAssist() {
+        if (gimmick == null || !gimmick.canAssist() || gimmick.isCleared() || gimmick.isAssistUsed()) {
+            return;
+        }
+        assistOffered = gimmick;
+        UserService observer = getObserver();
+        if (observer != null) {
+            observer.WriteOne(Protocol.ASSIST_READY + Protocol.HACK);
+        }
+    }
+
+    // 도움 기다리기 끝 (방을 나감 · 게임 오버 · 기믹을 풂 · 도움을 씀) → 관찰자 핸드폰 불 끄기
+    private void endAssist() {
+        if (assistOffered == null) {
+            return;
+        }
+        assistOffered = null;
+        UserService observer = getObserver();
+        if (observer != null) {
+            observer.WriteOne(Protocol.ASSIST_END);
+        }
+    }
+
+    // 관찰자가 보낸 해킹 결과 (ASSIST:OK / ASSIST:FAIL)
+    // 성공이든 실패든 이 기믹의 도움은 끝 (기믹당 1번). 성공이면 기믹이 효과를 적용한다
+    public synchronized void handleAssist(UserService requester, String result) {
+        if (!playing || map == null) {
+            return;
+        }
+        if (!getRole(requester).equals(Protocol.OBSERVER)) {
+            return;     // 러너는 해킹할 수 없다
+        }
+        // 도움을 기다리는 기믹이 지금 방 기믹이어야 한다 (방을 옮긴 뒤 늦게 온 결과는 무시)
+        if (gimmick == null || gimmick != assistOffered || gimmick.isAssistUsed()) {
+            return;
+        }
+        Gimmick target = gimmick;
+        target.setAssistUsed();
+        endAssist();
+        boolean ok = result.equals(Protocol.ASSIST_OK);
+        server.AppendText("관찰자 해킹 " + (ok ? "성공" : "실패") + ": " + map.getName());
+        if (ok) {
+            target.onAssist();
+        }
     }
 
     // 러너가 지금 방의 기믹을 떠남: 방을 나갈 때 · 게임 오버 · 출구 도착 · 상대 퇴장
@@ -595,6 +650,7 @@ public class GameRoom {
     // → 비운 뒤에는 isActive()가 false라서, 늦게 도착한 타이머가 sendClue · clear · fail을 불러도 무시된다
     // synchronized 메서드 안에서만 불린다
     private void leaveGimmick() {
+        endAssist();    // 방을 나가면 해킹도 끝 (관찰자 핸드폰 불 끄기 · 열려 있던 해킹 창 닫기)
         if (gimmick == null) {
             return;
         }
@@ -691,6 +747,7 @@ public class GameRoom {
         from.setCleared();
         server.AppendText("기믹 성공: " + map.getName());
         broadcast(Protocol.GIMMICK_CLEAR);
+        endAssist();    // 이미 풀었으니 도움도 필요 없음
     }
 
     // 지금 방의 기믹에 실패함 (이미 푼 기믹은 실패하지 않음)
