@@ -67,6 +67,8 @@ public class GameRoom {
     private ArrowTrap trap;
     private static final long TRAP_TICK_MS = 30;
     private final Timer trapTimer = new Timer("trap-timer", true);
+    // 기믹 타이머 (제한 시간 · 라운드 · "몇 초 뒤에 하기"). 모든 기믹이 같이 쓴다 (scheduleFor)
+    private final Timer gimmickTimer = new Timer("gimmick-timer", true);
     private long lastWalkTime = 0;      // 러너가 마지막으로 칸을 옮긴 시각 (함정이 걷는 방향을 노릴 때 사용)
     private long lastGuardClick = 0;    // 관찰자가 마지막으로 벽을 세우거나 지운 시각 (너무 빠른 조작 막기)
     private static final long GUARD_COOLDOWN_MS = 250;
@@ -600,6 +602,7 @@ public class GameRoom {
         }
         Gimmick leaving = gimmick;
         gimmick = null;
+        stopGimmickParts(leaving);      // 기믹마다 onLeave에 적지 않아도 타이머 · 미니게임 창은 멈춘다
         leaving.onLeave();
     }
 
@@ -642,6 +645,27 @@ public class GameRoom {
         gimmick.onAnswer(text);
     }
 
+    // 관찰자가 기믹에 직접 입력(OBS) (부품 ⑥): 지금 방의 기믹에게 넘긴다. 러너는 보낼 수 없다
+    public synchronized void handleObserver(UserService requester, String text) {
+        if (!playing || map == null) {
+            return;
+        }
+        if (!getRole(requester).equals(Protocol.OBSERVER)) {
+            return;
+        }
+        if (gimmick == null) {
+            return;
+        }
+        text = text.strip();
+        if (text.isEmpty()) {
+            return;
+        }
+        if (text.length() > Protocol.MAX_OBS_LENGTH) {
+            text = text.substring(0, Protocol.MAX_OBS_LENGTH);
+        }
+        gimmick.onObserver(text);
+    }
+
     // ---- 기믹이 부르는 메서드 (같은 패키지에서만, Gimmick의 sendClue · clear · fail을 통해) ----
     // from : 부른 기믹. 러너가 지금 있는 방의 기믹일 때만 처리한다
     //   → 나중에 타이머(라운드 · 제한 시간)를 쓰는 기믹이, 러너가 방을 나간 뒤나
@@ -676,6 +700,17 @@ public class GameRoom {
         }
     }
 
+    // 기믹 전용 메시지를 관찰자에게만 (예: 11번 WANTED — 러너가 받으면 안 되는 정답 그림)
+    synchronized void sendToObserver(Gimmick from, String msg) {
+        if (!isActive(from)) {
+            return;
+        }
+        UserService observer = getObserver();
+        if (observer != null) {
+            observer.WriteOne(msg);
+        }
+    }
+
     synchronized void broadcastFrom(Gimmick from, String msg) {
         if (!isActive(from)) {
             return;
@@ -689,6 +724,7 @@ public class GameRoom {
             return;
         }
         from.setCleared();
+        stopGimmickParts(from);         // 풀었으면 제한 시간 · 미니게임 창도 끝
         server.AppendText("기믹 성공: " + map.getName());
         broadcast(Protocol.GIMMICK_CLEAR);
     }
@@ -702,6 +738,7 @@ public class GameRoom {
         }
         server.AppendText("기믹 실패: " + map.getName());
         broadcast(Protocol.GIMMICK_FAIL);
+        stopGimmickParts(from);         // 실패하면 타이머 · 창도 멈춤 → 재도전 때 다시 쓰려면 reset()에서 startTimer · openMiniGame
         // 게임 오버가 됐으면 여기서 끝 (reset을 부르면 게임 오버 화면 중에 기믹 메시지가 나간다)
         if (!damage("기믹 실패")) {
             return;
@@ -762,9 +799,67 @@ public class GameRoom {
         broadcast(Protocol.POS + runnerX + ":" + runnerY + ":" + runnerDir);
     }
 
+    // ---- 기믹 타이머 (부품 ②) ----
+
+    // 기믹이 부탁한 일(job)을 delay ms 뒤에 한다. period > 0이면 그 뒤로 period ms마다 되풀이
+    // 실행할 때 GameRoom 락을 잡고(메시지 처리 스레드와 동시에 기믹을 건드리지 않게),
+    // 그 기믹이 아직 "지금 방 기믹"이고 게임 중일 때만 한다 (isActive)
+    // → 방을 나간 뒤 · 게임 오버 뒤에 늦게 도착한 타이머는 아무것도 하지 않는다
+    TimerTask scheduleFor(Gimmick from, Runnable job, long delay, long period) {
+        TimerTask task = new TimerTask() {
+            @Override
+            public void run() {
+                synchronized (GameRoom.this) {
+                    if (!isActive(from)) {
+                        return;
+                    }
+                    // java.util.Timer는 실행 중에 예외가 나면 Timer 스레드가 죽어서
+                    // 그 뒤로 모든 기믹 타이머가 안 된다 (예약하면 IllegalStateException)
+                    // → 기믹 하나의 버그가 다른 기믹까지 망가뜨리지 않게, 여기서 잡고 서버 창에만 남긴다
+                    try {
+                        job.run();
+                    } catch (RuntimeException e) {
+                        server.AppendText("기믹 타이머 오류 (" + map.getName() + "): " + e);
+                        e.printStackTrace();
+                    }
+                }
+            }
+        };
+        if (period > 0) {
+            gimmickTimer.schedule(task, delay, period);
+        } else {
+            gimmickTimer.schedule(task, delay);
+        }
+        return task;
+    }
+
+    // 기믹의 타이머 · 예약 · 미니게임 창을 모두 멈춤
+    // 제한 시간이 돌고 있었으면 두 화면의 표시를 지우고(TIMER:0), 미니게임 창이 열려 있었으면 러너 창을 닫는다
+    // (기믹이 직접 stopTimer · closeMiniGame을 부르면 "지금 방 기믹"이 아닐 때 메시지가 무시되므로 GameRoom이 보낸다)
+    private void stopGimmickParts(Gimmick g) {
+        if (g.cancelTimers()) {
+            broadcast(Protocol.TIMER + 0);
+        }
+        if (g.endMiniGame()) {
+            UserService runner = getRunner();
+            if (runner != null) {
+                runner.WriteOne(Protocol.MINIGAME_CLOSE);
+            }
+        }
+    }
+
     // 기믹이 서버 창에 기록을 남길 때 사용
     void log(String msg) {
         server.AppendText(msg);
+    }
+
+    // 러너가 지금 서 있는 칸 (기믹이 "발밑"을 판정할 때. 서버가 아는 위치가 기준)
+    int getRunnerX() {
+        return runnerX;
+    }
+
+    int getRunnerY() {
+        return runnerY;
     }
 
     // 방 가장자리(side 쪽)의 걸을 수 있는 칸 목록. 위 · 아래는 왼쪽부터, 왼쪽 · 오른쪽은 위부터

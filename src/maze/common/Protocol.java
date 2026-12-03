@@ -93,9 +93,57 @@ public class Protocol {
     // 서버 → 러너만 (관찰자에게 보내면 안 되는 단서. 판마다 바뀌는 정답이 들어갈 수 있다)
     // 이름에는 ':'를 쓰지 않는다 (서버가 공백으로 바꿔 보냄). 내용에는 ':'가 있어도 된다 (받는 쪽에서 3조각으로 나눔)
     public static final String CLUE = "CLUE:";                    // CLUE:이름:내용
+    // 서버 → 관찰자만: 현상수배 포스터 그림 (기믹 11번). 그림 = /images/wanted/man번호.png, 0 = 수배자 없음
+    // 11번 방에 들어올 때 · 실패로 다시 뽑을 때 보냄. 게임 오버(GAME_RESET) 때는 관찰자가 스스로 0으로
+    public static final String WANTED = "WANTED:";                // WANTED:번호
     // 서버 → 둘 다
     public static final String GIMMICK_CLEAR = "GIMMICK_CLEAR";   // 지금 방의 기믹을 풀었음
     public static final String GIMMICK_FAIL = "GIMMICK_FAIL";     // 지금 방의 기믹에 실패함
+    // 기믹 제한 시간의 남은 초 (바뀔 때마다). 0이면 표시를 지움 (시간 끝 · 성공 · 실패 · 방을 나감)
+    public static final String TIMER = "TIMER:";                  // TIMER:초
+    // 러너 미니게임 창 (서버 → 러너만). 답은 ANSWER:내용
+    //   MINIGAME:종류:내용  창 열기 (열려 있으면 새 내용으로). 받는 쪽은 split(":", 3) → 내용에 ':'가 있어도 됨
+    //   MINIGAME_UPDATE:내용  창은 그대로 내용만 (다음 문제)    MINIGAME_CLOSE  닫기
+    public static final String MINIGAME = "MINIGAME:";
+    public static final String MINIGAME_UPDATE = "MINIGAME_UPDATE:";
+    public static final String MINIGAME_CLOSE = "MINIGAME_CLOSE";
+    public static final String MG_DICTATION = "DICTATION";        // 입력형: 받아쓰기. 내용 = 문장
+    public static final String MG_MATH = "MATH";                  // 입력형: 계산. 내용 = 문제 (예: 23 × 7)
+    public static final String MG_NUMBER = "NUMBER";              // 입력형: 숫자. 내용 = 안내 글
+    public static final String MG_CHOICE = "CHOICE";              // 선택형: 내용 = 질문|선택1|선택2… → ANSWER:번호(1부터)
+    public static final String MG_CONFIRM = "CONFIRM";            // 확인형: 내용 = 질문 → ANSWER:YES / NO
+    public static final String MG_YES = "YES";
+    public static final String MG_NO = "NO";
+    public static final String MG_STOPWATCH = "STOPWATCH";        // 타이밍형: 10.00초 맞추기. 내용 = 안내 글 → ANSWER:STOP
+    public static final String MG_STOP = "STOP";
+    public static final String MG_ROULETTE = "ROULETTE";          // 타이밍형: 룰렛 777. 내용 = 1배 속도(ms) → ANSWER:칸번호:그림 (1부터)
+                                                                  //   MINIGAME_UPDATE:속도 → 안 멈춘 칸 속도만 바뀜 (해킹)
+    public static final String MG_BOMB = "BOMB";                  // 선택형: 폭탄 (13번). 내용 = 전구 모양|전구 색|자른 전선,자른 전선… → ANSWER:전선 색
+                                                                  //   MINIGAME_UPDATE도 같은 모양 (전선을 하나 자를 때마다 새 전구)
+    public static final String[] BOMB_SHAPES = { "네모", "원", "타원" };
+    public static final String[] BOMB_COLORS = { "빨강", "주황", "노랑", "초록", "파랑" };   // 전구 색 = 전선 색
+    // 색 바닥 (서버 → 러너, 5번 동물 색 바닥): COLORS:줄0:줄1:… 줄마다 칸 하나에 숫자 한 글자
+    //   0 색 없음 · 1 빨강 · 2 파랑 · 3 초록 · 4 검정 · 5 흰색.  "COLORS:"만 오면 색을 모두 지움
+    public static final String COLORS = "COLORS:";
+    public static final String[] FLOOR_COLOR_NAMES = { "", "빨강", "파랑", "초록", "검정", "흰색" };
+    // 관찰자 → 서버: 관찰자가 지금 방 기믹에 직접 입력 (부품 ⑥). 지금은 카드 짝 맞추기만 씀
+    public static final String OBS = "OBS:";                      // OBS:내용 (예: OBS:CARD:3)
+    public static final int MAX_OBS_LENGTH = 100;
+    // 카드 짝 맞추기 (서버 → 둘 다): 카드판 전체 상태를 한 번에. 상태가 바뀔 때마다 다시 보냄
+    //   CARD:차례:카드10장:남은기회   카드는 ','로 나눔, 뒷면은 ?   (예: CARD:RUNNER:사과,?,?,포도,…:3)
+    //   차례: SHOW 외우는 중 · RUNNER · OBSERVER · WAIT 틀린 두 장을 보여 주는 중 · DONE 다 맞춤
+    //   "CARD:"만 오면 카드판을 지움 (클라이언트가 방을 옮길 때 스스로 지우므로 서버는 보내지 않음)
+    public static final String CARD = "CARD:";
+    public static final String CARD_PICK = "CARD:";               // OBS:CARD:번호 (0~9, 방의 C 칸을 위에서부터 줄 순서로)
+    public static final String CARD_SHOW = "SHOW";
+    public static final String CARD_WAIT = "WAIT";
+    public static final String CARD_DONE = "DONE";
+    public static final String CARD_BACK = "?";
+    public static final String[] CARD_FRUITS = { "사과", "바나나", "포도", "딸기", "수박" };
+    // 서버 → 러너만: 물건 줍기 가게의 물건 (기믹 12번)
+    //   SHOP:물건,물건,,물건…   방의 U 칸을 위에서부터 줄 순서로, 빈칸 = 이미 담음 (예: SHOP:가위,,우산,시계,…)
+    //   "SHOP:"만 오면 지움 (클라이언트가 방을 옮길 때 스스로 지우므로 서버는 보내지 않음)
+    public static final String SHOP = "SHOP:";
     // 지금 방의 칸 하나가 바뀜 (문 열림 등). 좌표는 지금 방 기준, 글자는 MazeMap의 칸 글자
     // 바뀐 칸이 있는 방에 다시 들어오면 ROOM 바로 뒤에 다시 보낸다
     public static final String TILE = "TILE:";                    // TILE:x:y:글자

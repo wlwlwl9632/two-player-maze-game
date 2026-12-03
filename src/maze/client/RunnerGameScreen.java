@@ -61,6 +61,8 @@ public class RunnerGameScreen extends JPanel {
     private static final int MAX_INTERACTIONS = 3;
     private final List<String[]> interactions = new ArrayList<>();
     private final HpView hpView = new HpView();
+    private final TimerBadge timerBadge = new TimerBadge();   // 기믹 제한 시간 (TIMER, 지형주)
+    private final MiniGamePanel miniGame;                      // 기믹 미니게임 창 (MINIGAME, 지형주)
     private final JPanel clueList;
     private final JPanel interactionList;
     private final JTextArea clueEmpty;
@@ -89,6 +91,17 @@ public class RunnerGameScreen extends JPanel {
         int topH = HEIGHT - MARGIN * 2 - GAP - BOTTOM_H;  // 386
         int sideX = MARGIN + mapW + GAP;
         int bottomY = MARGIN + topH + GAP;
+
+        // 기믹 제한 시간: 미로 오른쪽 위에 겹침. 먼저 add해야 미로보다 위에 그려진다 (null 레이아웃은 먼저 넣은 것이 위)
+        timerBadge.setBounds(MARGIN + mapW - TimerBadge.WIDTH - 10, MARGIN + 10, TimerBadge.WIDTH, TimerBadge.HEIGHT);
+        add(timerBadge);
+
+        // 기믹 미니게임 창: 미로 가운데에 겹침 (시간 표시 다음, 미로보다 먼저 add)
+        // 답은 ANSWER:로 보내고, 닫히면 포커스를 채팅 입력창으로 돌려준다
+        miniGame = new MiniGamePanel(text -> network.send(Protocol.ANSWER + text), chatPanel::focusInput);
+        miniGame.setBounds(MARGIN + (mapW - MiniGamePanel.WIDTH) / 2, MARGIN + (topH - MiniGamePanel.HEIGHT) / 2,
+                MiniGamePanel.WIDTH, MiniGamePanel.HEIGHT);
+        add(miniGame);
 
         // 미로
         mapView = new RunnerMapView(map);
@@ -184,6 +197,13 @@ public class RunnerGameScreen extends JPanel {
             return false;
         }
 
+        // 미니게임 창이 떠 있으면 방향키 · Ctrl을 가로채지 않는다
+        // → 입력칸 안에서 방향키로 커서를 옮기고, 러너는 걷지 않고, Ctrl로 장치를 다시 조사하지 않는다
+        // 창이 직접 쓰는 키(스톱워치 · 룰렛 멈춤)만 창에 넘긴다
+        if (miniGame.isOpen()) {
+            return miniGame.handleKey(e);
+        }
+
         // 왼쪽 Ctrl: 조사 · 상호작용
         // 글자를 입력하지 않는 키라 한/영 상태와 상관없고, 채팅 중에도 쓸 수 있다.
         // 채팅의 Ctrl+C · Ctrl+V 와 겹치지 않도록 'Ctrl만 눌렀다 뗐을 때'만 조사한다.
@@ -228,6 +248,7 @@ public class RunnerGameScreen extends JPanel {
     public void releaseKeys() {
         heldDirs.clear();
         ctrlHeld = false;   // Alt+Tab 등으로 창을 떠날 때 조사가 실행되지 않게
+        miniGame.releaseKeys();   // 룰렛 멈춤 키도 뗀 것으로 (지형주)
     }
 
     // Ctrl을 누르고 있는지, 그동안 다른 키를 누르지 않았는지
@@ -264,6 +285,7 @@ public class RunnerGameScreen extends JPanel {
         keyTaken = false;   // 새 방의 열쇠 · 문 상태는 ROOM 바로 뒤 KEY · GATE로 온다
         gateOpen = false;
         mapView.setMap(newMap);
+        miniGame.close();   // 방을 옮기면 미니게임 창도 닫힘
     }
 
     // 기억 가시방: n초 동안 방 전체를 보여 준 뒤 어둡게 (PREVIEW:n)
@@ -455,6 +477,50 @@ public class RunnerGameScreen extends JPanel {
         hpView.setHp(hp);
     }
 
+    // 기믹 미니게임 창 (MINIGAME:종류:내용 · MINIGAME_UPDATE:내용 · MINIGAME_CLOSE). 관찰자 미로 화면에서는 열지 않음
+    public void onMiniGame(String kind, String content) {
+        if (observerView) {
+            return;
+        }
+        releaseKeys();      // 누르고 있던 방향키가 창이 떠 있는 동안 계속 걷지 않게
+        miniGame.open(kind, content);
+    }
+
+    public void onMiniGameUpdate(String content) {
+        miniGame.update(content);
+    }
+
+    public void onMiniGameClose() {
+        miniGame.close();
+    }
+
+    // 색 바닥 (COLORS:줄0:줄1:…, 빈 글이면 지움). 방을 옮기면 RunnerMapView.setMap이 지운다
+    public void onColors(String rows) {
+        mapView.setFloorColors(rows);
+    }
+
+    // 카드 짝 맞추기 (CARD:차례:카드10장:남은기회 중 카드 부분). 방을 옮기면 RunnerMapView.setMap이 지운다
+    public void onCards(String list) {
+        mapView.setCards(list);
+    }
+
+    // 물건 줍기 가게의 물건 (SHOP:물건,물건,,…). 방을 옮기면 RunnerMapView.setMap이 지운다
+    public void onShop(String list) {
+        mapView.setShop(list);
+    }
+
+    // 기믹 제한 시간의 남은 초 (TIMER:초, 0이면 숨김)
+    public void onTimer(int seconds) {
+        timerBadge.setSeconds(seconds);
+    }
+
+    // 미로(mapView)가 혼자 다시 그려질 때 그 위에 겹친 시간 표시가 지워지지 않게
+    // (false = 자식끼리 겹쳐 있으니 겹친 것도 같이 다시 그려 달라는 뜻)
+    @Override
+    public boolean isOptimizedDrawingEnabled() {
+        return false;
+    }
+
     public void onBump(String what) {
         // 장애물에 부딪히거나 화살에 맞으면 화면이 흔들리고 붉게 번쩍인다
         if (what.equals(Protocol.OBSTACLE) || what.equals(Protocol.ARROW) || what.equals(Protocol.WRONG)) {
@@ -464,12 +530,14 @@ public class RunnerGameScreen extends JPanel {
 
     public void onGameOver() {
         controlsLocked = true;
+        miniGame.close();
         mapView.setOverlay("게임 오버", "잠시 후 처음부터 다시 시작합니다.", new Color(0xFF5A5A));
     }
 
     // 처음부터 다시 시작: 찾은 단서와 상호작용 기록도 모두 지운다
     public void onReset() {
         controlsLocked = false;
+        miniGame.close();
         mapView.setOverlay(null, null, null);
         clearFindings();
     }

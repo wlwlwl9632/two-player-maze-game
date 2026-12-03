@@ -133,6 +133,10 @@ public class UserService extends Thread {
         else if (msg.startsWith(Protocol.CODE)) {
             room.handleCode(this, msg.substring(Protocol.CODE.length()).trim());
         }
+        // 관찰자가 기믹에 직접 입력 (카드 짝 맞추기 등)
+        else if (msg.startsWith(Protocol.OBS)) {
+            room.handleObserver(this, msg.substring(Protocol.OBS.length()));
+        }
         // 열쇠 · 기계 · 하트
         else if (msg.equals(Protocol.USE)) {
             room.handleUse(this);

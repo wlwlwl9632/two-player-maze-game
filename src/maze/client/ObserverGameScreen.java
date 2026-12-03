@@ -73,6 +73,9 @@ public class ObserverGameScreen extends JPanel {
 
         desk.setBounds(MARGIN, MARGIN, deskW, deskH);
         add(desk);
+        // 카드판 (카드 짝 맞추기). 러너가 카드 방에 들어오면 저절로 펼쳐진다 (onCard)
+        cardItem = new DeskItem("카드판", new Rectangle(360, 232, 110, 96), new Color(0x2F5D3A), cardBoard);
+        desk.addItem(cardItem);
 
         // ---- 오른쪽 ----
 
@@ -130,6 +133,25 @@ public class ObserverGameScreen extends JPanel {
     // 책 (퍼즐 단계에서 탭을 추가할 때 사용)
     public BookView getBook() {
         return book;
+    }
+
+    // ---- 카드판 (카드 짝 맞추기, 지형주) ----
+    private final CardBoard cardBoard = new CardBoard();
+    private DeskItem cardItem;
+
+    // 카드판에서 고른 카드를 서버로 보낼 때 쓴다 (ClientView가 넣어 줌)
+    public void setNetwork(NetworkClient network) {
+        cardBoard.setNetwork(network);
+    }
+
+    // CARD: 뒷부분 ("차례:카드10장:남은기회"). 빈 글이면 카드판을 비움 (러너가 카드 방을 나감)
+    // 5초 공개가 시작될 때 (카드 방에 막 들어옴 · 실패 후 다시 섞음) 카드판을 펼쳐서 공개를 놓치지 않게
+    public void onCard(String data) {
+        boolean wasShowing = maze.common.Protocol.CARD_SHOW.equals(cardBoard.getTurn());
+        cardBoard.setState(data);
+        if (!wasShowing && maze.common.Protocol.CARD_SHOW.equals(cardBoard.getTurn())) {
+            desk.open(cardItem);
+        }
     }
 
     // ---------------- 서버 메시지 반영 ----------------
