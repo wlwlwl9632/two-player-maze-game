@@ -136,6 +136,10 @@ public class Protocol {
     public static final String CARD_DONE = "DONE";
     public static final String CARD_BACK = "?";
     public static final String[] CARD_FRUITS = { "사과", "바나나", "포도", "딸기", "수박" };
+    // 서버 → 러너만: 물건 줍기 가게의 물건 (기믹 12번)
+    //   SHOP:물건,물건,,물건…   방의 U 칸을 위에서부터 줄 순서로, 빈칸 = 이미 담음 (예: SHOP:가위,,우산,시계,…)
+    //   "SHOP:"만 오면 지움 (클라이언트가 방을 옮길 때 스스로 지우므로 서버는 보내지 않음)
+    public static final String SHOP = "SHOP:";
     // 지금 방의 칸 하나가 바뀜 (문 열림 등). 좌표는 지금 방 기준, 글자는 MazeMap의 칸 글자
     // 바뀐 칸이 있는 방에 다시 들어오면 ROOM 바로 뒤에 다시 보낸다
     public static final String TILE = "TILE:";                    // TILE:x:y:글자
