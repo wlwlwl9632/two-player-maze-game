@@ -14,6 +14,9 @@ import maze.common.Stopwatch;
 //
 // 판정을 서버 시계로 하는 이유: 이 게임은 판정을 모두 서버가 한다 (클라이언트가 보낸 숫자를 믿지 않음)
 //   답이 네트워크로 늦게 닿는 시간은 9초 뒤에는 화면 시간으로 1/5로 줄어서 거의 차이가 없다
+// 해킹 도움: 9초 뒤 ×0.2 → ×0.1 (Stopwatch.ASSIST_DIVIDE). 나누는 수를 MINIGAME_UPDATE:10으로 러너 화면에 알린다
+//   창이 도는 중에 받으면 서버 · 화면 둘 다 Stopwatch.shiftedStart로 시작 시각을 옮겨 지금 숫자에서 이어서 느려진다
+//   실패 후 재도전해도 느린 채로 둔다 (해킹은 기믹당 1번)
 // 방 파일 설정: range=0.01초 단위 허용 범위 (없으면 5 → 9.95 ~ 10.05초)
 // 쓰는 부품: ② runLater (안 멈췄을 때) ③ 미니게임 창 ④ 타이밍형 창 · 공식
 public class StopwatchGimmick extends Gimmick {
@@ -24,6 +27,7 @@ public class StopwatchGimmick extends Gimmick {
 
     private final int range;
     private long startTime;                         // 스톱워치를 시작한 서버 시각 (ms)
+    private int divide = Stopwatch.SLOW_DIVIDE;     // 9초 뒤 느려지는 나누는 수 (해킹하면 10)
 
     public StopwatchGimmick(GameRoom room, MazeMap map) {
         super(room, map);
@@ -45,11 +49,38 @@ public class StopwatchGimmick extends Gimmick {
         startTime = System.currentTimeMillis();
         openMiniGame(Protocol.MG_STOPWATCH, "정확히 10.00초에 멈추세요! ("
                 + Stopwatch.format(TARGET - range) + " ~ " + Stopwatch.format(TARGET + range) + "초)");
+        if (divide != Stopwatch.SLOW_DIVIDE) {
+            updateMiniGame(String.valueOf(divide));   // 해킹을 먼저 받았으면 느린 배율을 바로 알려 줌
+        }
         // 안 멈추고 11.00초가 되면 실패 (방을 나가거나 성공 · 실패하면 GameRoom이 취소해 준다)
-        runLater(Stopwatch.realMsFor(GIVE_UP), () -> {
-            sendClue("스톱워치 장치", Stopwatch.format(GIVE_UP) + "초가 지나 버렸다.");
-            fail();
-        });
+        runLater(Stopwatch.realMsFor(GIVE_UP, divide), this::checkGiveUp);
+    }
+
+    // 11.00초가 됐는지 확인. 도중에 해킹으로 느려졌으면 아직 안 됐으므로 남은 만큼 다시 예약
+    private void checkGiveUp() {
+        long left = Stopwatch.realMsFor(GIVE_UP, divide) - (System.currentTimeMillis() - startTime);
+        if (left > 0) {
+            runLater(left, this::checkGiveUp);
+            return;
+        }
+        sendClue("스톱워치 장치", Stopwatch.format(GIVE_UP) + "초가 지나 버렸다.");
+        fail();
+    }
+
+    @Override
+    public boolean canAssist() {
+        return true;
+    }
+
+    // 해킹 성공: 9초 뒤 10배 느리게. 창이 도는 중이면 지금 숫자에서 이어서 느려지게 시작 시각을 옮긴다
+    @Override
+    public void onAssist() {
+        if (isMiniGameOpen()) {
+            startTime = Stopwatch.shiftedStart(startTime, System.currentTimeMillis(), divide, Stopwatch.ASSIST_DIVIDE);
+        }
+        divide = Stopwatch.ASSIST_DIVIDE;
+        updateMiniGame(String.valueOf(divide));   // 창이 떠 있을 때만 보내짐
+        sendAssistEffect("9초 뒤 스톱워치가 10배 느려집니다");
     }
 
     @Override
@@ -57,7 +88,7 @@ public class StopwatchGimmick extends Gimmick {
         if (!isMiniGameOpen() || !text.equals(Protocol.MG_STOP)) {
             return;     // 스톱워치가 안 돌고 있는데 온 답, 다른 답
         }
-        int stopped = Stopwatch.hundredths(System.currentTimeMillis() - startTime);
+        int stopped = Stopwatch.hundredths(System.currentTimeMillis() - startTime, divide);
         String shown = Stopwatch.format(stopped);
         if (Math.abs(stopped - TARGET) <= range) {
             clear();            // GameRoom이 창 닫기 · runLater 취소를 해 준다

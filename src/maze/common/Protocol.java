@@ -115,6 +115,7 @@ public class Protocol {
     public static final String MG_YES = "YES";
     public static final String MG_NO = "NO";
     public static final String MG_STOPWATCH = "STOPWATCH";        // 타이밍형: 10.00초 맞추기. 내용 = 안내 글 → ANSWER:STOP
+                                                                  //   MINIGAME_UPDATE:나누는 수 → 9초 뒤 더 느리게 (해킹, Stopwatch.ASSIST_DIVIDE)
     public static final String MG_STOP = "STOP";
     public static final String MG_ROULETTE = "ROULETTE";          // 타이밍형: 룰렛 777. 내용 = 1배 속도(ms) → ANSWER:칸번호:그림 (1부터)
                                                                   //   MINIGAME_UPDATE:속도 → 안 멈춘 칸 속도만 바뀜 (해킹)
