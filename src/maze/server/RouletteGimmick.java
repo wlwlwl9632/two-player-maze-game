@@ -15,7 +15,7 @@ import maze.common.Roulette;
 // 멈춘 그림은 러너 화면이 정한다 (그림이 0.1초마다 바뀌어서 서버 시계로 정하면 "화면은 7인데 실패"가 생김)
 // 서버는 순서(1 → 2 → 3) · 있는 그림인지 · 7인지만 확인한다. 순서가 틀리거나 이상한 답은 무시
 // 방 파일 설정: speed=1배일 때 그림 하나가 보이는 시간 ms (없으면 400 → 2칸 200 · 3칸 100)
-// 해킹 도움(머지 뒤): speed를 2배로 늘려 updateMiniGame → 모든 칸이 50% 느려짐 (slowDown())
+// 해킹 도움: speed를 2배로 늘려 updateMiniGame → 모든 칸이 50% 느려짐 (slowDown()). 창을 열기 전에 받으면 열 때부터 느림
 // 쓰는 부품: ③ 미니게임 창 ④ 타이밍형 창 · 그림 목록
 public class RouletteGimmick extends Gimmick {
 
@@ -79,7 +79,18 @@ public class RouletteGimmick extends Gimmick {
         sendClue("룰렛 장치", "7 7 7! 잭팟! 어디선가 문이 열리는 소리가 났다.");
     }
 
-    // 해킹 성공 때 부를 것 (해킹이 main에 머지되면 onAssist에서): 모든 칸이 50% 느려짐
+    @Override
+    public boolean canAssist() {
+        return true;
+    }
+
+    @Override
+    public void onAssist() {
+        slowDown();
+        sendAssistEffect("룰렛이 절반 속도로 느려집니다");
+    }
+
+    // 해킹 성공 때 (onAssist): 모든 칸이 50% 느려짐
     // 해킹은 기믹당 1번이라, 실패 후 다시 해도 느린 채로 둔다
     void slowDown() {
         speed = baseSpeed * 2;

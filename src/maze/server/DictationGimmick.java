@@ -14,15 +14,18 @@ import maze.common.Protocol;
 //    다르거나 시간이 다 되면 실패 → 목숨 -1 → 창이 닫힘 → 장치를 다시 조사하면 새 문장으로 다시
 //
 // 같은지 비교: 앞뒤 공백은 지우고, 띄어쓰기 여러 칸은 한 칸으로 본다. 그 밖에는 글자 하나까지 같아야 한다
+// 해킹 도움: 제한 시간 +5초 (장치를 조사하기 전에 받아도 타이머를 시작할 때 더함, 재도전에도 유지)
 // 방 파일 설정: time=초 (제한 시간, 없으면 10)
 // 쓰는 부품: ① 데이터 파일(src/data/dictation.txt) ② 제한 시간 ③ 미니게임 창
 public class DictationGimmick extends Gimmick {
 
     private static final String DATA_FILE = "/data/dictation.txt";
+    private static final int ASSIST_SECONDS = 5;   // 해킹 도움: 제한 시간 +5초
     private static final int DEFAULT_SECONDS = 10;
 
     private final List<String> sentences;   // 못 읽었으면 null → 이 기믹은 동작하지 않음
     private final int seconds;
+    private boolean assisted = false;        // 해킹 도움을 받았는지
     private String answer = null;            // 지금 문제의 정답 문장 (서버만 앎). 문제가 없으면 null
 
     public DictationGimmick(GameRoom room, MazeMap map) {
@@ -52,7 +55,7 @@ public class DictationGimmick extends Gimmick {
         // 방금 문장(틀린 문장)은 빼고 뽑는다
         answer = DataFile.pickRandomExcept(sentences, answer);
         openMiniGame(Protocol.MG_DICTATION, answer);
-        startTimer(seconds);
+        startTimer(timeLimit());
     }
 
     @Override
@@ -71,6 +74,26 @@ public class DictationGimmick extends Gimmick {
         } else {
             fail();
         }
+    }
+
+    @Override
+    public boolean canAssist() {
+        return true;
+    }
+
+    // 해킹 성공: 제한 시간 +5초. 타이머는 장치를 조사할 때 시작하는데 해킹은 방에 들어오자마자 할 수 있다
+    // → 받았다는 것을 기억해 두고 타이머를 시작할 때마다 더한다 (실패 후 재도전에도 유지)
+    // 이미 돌고 있으면 지금 타이머에도 바로 더한다 (안 돌고 있으면 addTime은 아무것도 안 함)
+    @Override
+    public void onAssist() {
+        assisted = true;
+        addTime(ASSIST_SECONDS);
+        sendAssistEffect("제한 시간이 " + ASSIST_SECONDS + "초 늘어납니다");
+    }
+
+    // 이번에 잴 제한 시간 (도움을 받았으면 +5초)
+    private int timeLimit() {
+        return assisted ? seconds + ASSIST_SECONDS : seconds;
     }
 
     // 제한 시간이 다 됨 → 실패

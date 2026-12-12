@@ -19,13 +19,15 @@ import maze.common.MazeMap;
 // 4곳은 서로 3칸 이상 떨어지게 뽑는다 (한곳에 몰리지 않게)
 // 방을 나갔다 오면: 찾은 레버는 그대로, 남은 시간을 이어서 잰다
 //   (GameRoom이 onLeave 전에 타이머를 멈추므로 getRemainingSeconds()는 0 → 끝나는 시각을 여기서 따로 기억)
-//   해킹 도움으로 시간을 늘릴 때는 addTime과 함께 endTime도 늘려야 한다
+// 해킹 도움: 제한 시간 +10초 (addTime과 함께 endTime도 늘림 → 나갔다 와도 늘어난 채로 이어서)
+//   실패 후 재도전(reset)에도 +10초를 유지한다
 // 방 파일 설정: time=초 (제한 시간, 없으면 60)
 // 쓰는 부품: ② 제한 시간
 public class HiddenLeverGimmick extends Gimmick {
 
     private static final int DEFAULT_SECONDS = 60;
     private static final int LEVERS = 4;
+    private static final int ASSIST_SECONDS = 10;  // 해킹 도움: 제한 시간 +10초
     private static final int MIN_GAP = 3;      // 레버끼리 최소 거리 (가로 + 세로 칸 수)
     private static final int NEAR = 2;         // 이 거리 안에 안 찾은 레버가 있으면 "바람 소리"
     private static final int PICK_TRIES = 100; // 떨어지게 뽑기를 다시 해 보는 횟수
@@ -39,6 +41,7 @@ public class HiddenLeverGimmick extends Gimmick {
     private int foundCount = 0;
     private long endTime = 0;                 // 제한 시간이 끝나는 시각 (ms)
     private long remainMs = 0;                // 방을 나갈 때 남은 시간 (다시 들어오면 이어서)
+    private boolean assisted = false;         // 해킹 도움을 받았는지 (재도전 때도 +10초)
 
     public HiddenLeverGimmick(GameRoom room, MazeMap map) {
         super(room, map);
@@ -122,6 +125,27 @@ public class HiddenLeverGimmick extends Gimmick {
         }
     }
 
+    @Override
+    public boolean canAssist() {
+        return true;
+    }
+
+    // 해킹 성공: 제한 시간 +10초. 지금 도는 타이머(addTime)와 나갔다 올 때 쓰는 끝나는 시각(endTime)을 같이 늘린다
+    @Override
+    public void onAssist() {
+        assisted = true;
+        if (levers != null && isTimeLeft()) {
+            addTime(ASSIST_SECONDS);
+            endTime += ASSIST_SECONDS * 1000L;
+        }
+        sendAssistEffect("제한 시간이 " + ASSIST_SECONDS + "초 늘어납니다");
+    }
+
+    // 처음 · 재도전 때 제한 시간 (도움을 받았으면 +10초)
+    private long fullTimeMs() {
+        return (assisted ? seconds + ASSIST_SECONDS : seconds) * 1000L;
+    }
+
     // 시간이 다 됨 → 실패
     @Override
     public void onTimeUp() {
@@ -137,8 +161,8 @@ public class HiddenLeverGimmick extends Gimmick {
             }
         }
         hideLevers();
-        startLeverTimer(seconds * 1000L);
-        sendClue("레버", "레버가 다시 벽 속으로 숨었다. 다시 " + seconds + "초!");
+        startLeverTimer(fullTimeMs());
+        sendClue("레버", "레버가 다시 벽 속으로 숨었다. 다시 " + toSeconds(fullTimeMs()) + "초!");
     }
 
     // ---------------- 숨기기 · 시간 ----------------

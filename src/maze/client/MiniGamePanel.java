@@ -35,6 +35,7 @@ import maze.common.Stopwatch;
 //   확인형  CONFIRM  내용 = 질문                                                 → ANSWER:YES / ANSWER:NO
 //   타이밍형 STOPWATCH 내용 = 안내 글. 큰 숫자가 올라가고 Ctrl(왼쪽) · Space로 멈춤 → ANSWER:STOP
 //          (화면 숫자는 보기용. 판정은 서버가 자기 시계 + 같은 공식 maze.common.Stopwatch로)
+//          (MINIGAME_UPDATE:나누는 수 → 해킹 도움으로 9초 뒤 더 느려짐. 도는 중이면 지금 숫자에서 이어서)
 //   타이밍형 ROULETTE  내용 = 1배 속도(ms). 칸 3개(RouletteReels), 키를 누를 때마다 왼쪽 칸부터 멈춤 → ANSWER:칸번호:그림
 //          (멈춘 그림은 화면이 정함. 서버는 순서 · 7인지만 확인. MINIGAME_UPDATE:속도 → 안 멈춘 칸 속도 바꿈)
 //   선택형  BOMB     내용 = 전구 모양|전구 색|자른 전선,…  폭탄 그림(BombView) + 전선 버튼 5개 → ANSWER:전선 색
@@ -66,6 +67,7 @@ public class MiniGamePanel extends JPanel {
     private final JLabel clock = new JLabel("0.00", SwingConstants.CENTER);
     private final Timer clockTimer = new Timer(15, e -> tick());   // 스톱워치 · 룰렛 둘 다 15ms마다 다시 그림
     private long clockStart;
+    private int slowDivide = Stopwatch.SLOW_DIVIDE;   // 9초 뒤 느려지는 나누는 수 (서버가 UPDATE로 바꿈)
 
     // 타이밍형 (룰렛)
     private final RouletteReels reels = new RouletteReels();
@@ -191,6 +193,7 @@ public class MiniGamePanel extends JPanel {
             add(hint, BorderLayout.NORTH);
             add(clock, BorderLayout.SOUTH);
             clockStart = System.currentTimeMillis();   // 서버가 보낸 직후라 서버 시작 시각과 거의 같다
+            slowDivide = Stopwatch.SLOW_DIVIDE;        // 해킹을 받았으면 서버가 바로 UPDATE로 알려 줌
             showClock();
             clockTimer.start();
         } else if (kind.equals(Protocol.MG_ROULETTE)) {
@@ -239,8 +242,15 @@ public class MiniGamePanel extends JPanel {
             return;
         }
         if (Protocol.MG_STOPWATCH.equals(kind)) {
-            // 아직 스톱워치에 보내는 UPDATE는 없음 (해킹 머지 뒤 느려지는 배율을 여기서 받을 예정)
-            // 아래로 내려가면 waiting이 풀려서 STOP을 두 번 보낼 수 있게 되므로 무시한다
+            // 스톱워치는 내용 = 9초 뒤 나누는 수 (해킹으로 느려짐)
+            // 서버와 같은 함수로 시작 시각을 옮김 → 숫자가 뒤로 튀지 않고 서버 판정과 같은 값으로 이어짐
+            // 아래로 내려가면 waiting이 풀려서 STOP을 두 번 보낼 수 있게 되므로 여기서 끝낸다
+            int divide = parseDivide(content);
+            clockStart = Stopwatch.shiftedStart(clockStart, System.currentTimeMillis(), slowDivide, divide);
+            slowDivide = divide;
+            if (!waiting) {
+                hint.setText("9초 뒤 더 느려진다! 왼쪽 Ctrl 또는 Space: 멈춤");
+            }
             return;
         }
         promptText.setText(content);
@@ -379,9 +389,18 @@ public class MiniGamePanel extends JPanel {
         }
     }
 
+    // 스톱워치 나누는 수 글 → 숫자 (이상하면 기본값)
+    private static int parseDivide(String content) {
+        try {
+            return Math.max(1, Integer.parseInt(content.strip()));
+        } catch (NumberFormatException e) {
+            return Stopwatch.SLOW_DIVIDE;
+        }
+    }
+
     // 스톱워치 숫자 다시 쓰기 (15ms마다)
     private void showClock() {
-        clock.setText(Stopwatch.format(Stopwatch.hundredths(System.currentTimeMillis() - clockStart)));
+        clock.setText(Stopwatch.format(Stopwatch.hundredths(System.currentTimeMillis() - clockStart, slowDivide)));
     }
 
     // 스톱워치 멈춤 → ANSWER:STOP. 키를 꾹 눌러 반복으로 들어와도 waiting으로 한 번만

@@ -12,15 +12,18 @@ import maze.common.Protocol;
 // 3. 틀리거나 시간이 다 되면 실패 → 목숨 -1 → 장치를 다시 조사하면 새 문제 3개로 다시
 //    숫자가 아닌 답(오타)은 틀린 것으로 치지 않고 같은 문제를 다시 보여 준다 (시간은 계속 흐름)
 //
+// 해킹 도움: 제한 시간 +5초 (장치를 조사하기 전에 받아도 타이머를 시작할 때 더함, 재도전에도 유지)
 // 방 파일 설정: time=초 (제한 시간, 없으면 20)
 // 쓰는 부품: ② 제한 시간 ③ 미니게임 창
 public class MathGimmick extends Gimmick {
 
     private static final int PROBLEMS = 3;
+    private static final int ASSIST_SECONDS = 5;   // 해킹 도움: 제한 시간 +5초
     private static final int DEFAULT_SECONDS = 20;
 
     private final Random random = new Random();
     private final int seconds;
+    private boolean assisted = false;        // 해킹 도움을 받았는지
     private final int[] left = new int[PROBLEMS];    // 문제마다 앞 수 (10~99)
     private final int[] right = new int[PROBLEMS];   // 뒤 수 (2~9)
     private int current = -1;                        // 지금 문제 번호 (0부터). 문제가 없으면 -1
@@ -45,7 +48,7 @@ public class MathGimmick extends Gimmick {
         makeProblems();
         current = 0;
         openMiniGame(Protocol.MG_MATH, problemText(""));
-        startTimer(seconds);
+        startTimer(timeLimit());
     }
 
     @Override
@@ -78,6 +81,26 @@ public class MathGimmick extends Gimmick {
             openAllDoors();
             sendClue("계산 장치", "세 문제 모두 정답! 어디선가 문이 열리는 소리가 났다.");
         }
+    }
+
+    @Override
+    public boolean canAssist() {
+        return true;
+    }
+
+    // 해킹 성공: 제한 시간 +5초. 타이머는 장치를 조사할 때 시작하는데 해킹은 방에 들어오자마자 할 수 있다
+    // → 받았다는 것을 기억해 두고 타이머를 시작할 때마다 더한다 (실패 후 재도전에도 유지)
+    // 이미 돌고 있으면 지금 타이머에도 바로 더한다 (안 돌고 있으면 addTime은 아무것도 안 함)
+    @Override
+    public void onAssist() {
+        assisted = true;
+        addTime(ASSIST_SECONDS);
+        sendAssistEffect("제한 시간이 " + ASSIST_SECONDS + "초 늘어납니다");
+    }
+
+    // 이번에 잴 제한 시간 (도움을 받았으면 +5초)
+    private int timeLimit() {
+        return assisted ? seconds + ASSIST_SECONDS : seconds;
     }
 
     @Override
