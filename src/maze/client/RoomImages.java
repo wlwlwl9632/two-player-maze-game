@@ -2,7 +2,6 @@ package maze.client;
 
 import java.awt.Graphics2D;
 import java.awt.RenderingHints;
-import java.awt.geom.AffineTransform;
 import java.awt.image.BufferedImage;
 import java.util.HashMap;
 import java.util.Map;
@@ -11,20 +10,24 @@ import maze.common.MazeMap;
 
 // 방의 배경 그림
 // - 맵 파일에 image= 가 있으면 그 그림을 쓴다 (예: 시작 방 map1.png)
-// - 없으면 map1.png에서 벽 · 바닥 · 통로 칸 그림을 잘라 이어 붙여 만든다
+// - 없으면 칸 그림(images/tiles/의 wall · floor · passage_*.png)을 이어 붙여 만든다
 //   (방마다 그림을 따로 그리지 않아도 같은 느낌으로 보이게)
 // 러너 화면과 관찰자 지도가 함께 쓴다.
 public final class RoomImages {
 
-    // 칸 그림을 잘라 올 그림과, 그 그림의 칸 수
-    private static final String TILESET = "/images/map/map1.png";
-    private static final int TILESET_COLS = 8;
-    private static final int TILESET_ROWS = 14;
+    // 칸 그림 파일
+    private static final String TILES = "/images/tiles/";
+    private static final String WALL = TILES + "wall.png";
+    private static final String FLOOR = TILES + "floor.png";
+    // 통로는 어두운 쪽(방 바깥)이 어느 쪽이냐에 따라 4장
+    private static final String PASSAGE_UP = TILES + "passage_up.png";
+    private static final String PASSAGE_RIGHT = TILES + "passage_right.png";
+    private static final String PASSAGE_DOWN = TILES + "passage_down.png";
+    private static final String PASSAGE_LEFT = TILES + "passage_left.png";
 
-    // map1.png 안에서 잘라 올 칸 (열, 행)
-    private static final int[] WALL = { 0, 1 };       // 왼쪽 벽
-    private static final int[] FLOOR = { 2, 2 };      // 안쪽 바닥 (그늘 없는 칸)
-    private static final int[] PASSAGE = { 3, 0 };    // 위쪽 통로 (바깥쪽이 어두운 칸)
+    // 만든 그림에서 한 칸의 크기 (map1.png의 한 칸과 같게: 1024 / 8, 1536 / 14)
+    private static final double CELL_W = 128;
+    private static final double CELL_H = 1536 / 14.0;
 
     private static final Map<String, BufferedImage> cache = new HashMap<>();
 
@@ -44,74 +47,52 @@ public final class RoomImages {
     }
 
     private static BufferedImage compose(MazeMap map) {
-        BufferedImage set = Theme.loadImage(TILESET);
-        if (set == null) {
+        BufferedImage wall = Theme.loadImage(WALL);
+        BufferedImage floor = Theme.loadImage(FLOOR);
+        if (wall == null || floor == null) {
             return null;
         }
-        double cw = (double) set.getWidth() / TILESET_COLS;    // 128
-        double ch = (double) set.getHeight() / TILESET_ROWS;   // 약 110
-        BufferedImage wall = cut(set, WALL, cw, ch);
-        BufferedImage floor = cut(set, FLOOR, cw, ch);
-        BufferedImage passage = cut(set, PASSAGE, cw, ch);
 
-        int w = (int) Math.round(cw * map.getWidth());
-        int h = (int) Math.round(ch * map.getHeight());
+        int w = (int) Math.round(CELL_W * map.getWidth());
+        int h = (int) Math.round(CELL_H * map.getHeight());
         BufferedImage out = new BufferedImage(w, h, BufferedImage.TYPE_INT_RGB);
         Graphics2D g = out.createGraphics();
         g.setRenderingHint(RenderingHints.KEY_INTERPOLATION, RenderingHints.VALUE_INTERPOLATION_BILINEAR);
 
         for (int y = 0; y < map.getHeight(); y++) {
             for (int x = 0; x < map.getWidth(); x++) {
-                int left = (int) Math.round(x * cw);
-                int top = (int) Math.round(y * ch);
-                int cellW = (int) Math.round((x + 1) * cw) - left;
-                int cellH = (int) Math.round((y + 1) * ch) - top;
+                int left = (int) Math.round(x * CELL_W);
+                int top = (int) Math.round(y * CELL_H);
+                int cellW = (int) Math.round((x + 1) * CELL_W) - left;
+                int cellH = (int) Math.round((y + 1) * CELL_H) - top;
                 char t = map.getTile(x, y);
+                BufferedImage tile;
                 if (t == MazeMap.WALL) {
-                    g.drawImage(wall, left, top, cellW, cellH, null);
+                    tile = wall;
                 } else if (t == MazeMap.PASSAGE || t == MazeMap.GATE) {
-                    drawPassage(g, passage, map, x, y, left, top, cellW, cellH);
+                    tile = Theme.loadImage(passageFor(map, x, y));
                 } else {
-                    g.drawImage(floor, left, top, cellW, cellH, null);
+                    tile = floor;
                 }
+                g.drawImage(tile != null ? tile : floor, left, top, cellW, cellH, null);
             }
         }
         g.dispose();
         return out;
     }
 
-    // 통로 칸: 어두운 쪽이 방 바깥을 향하도록 돌려 그린다
-    // (원래 그림은 위쪽 통로용이라 위가 어둡다)
-    private static void drawPassage(Graphics2D g, BufferedImage passage, MazeMap map,
-            int x, int y, int left, int top, int w, int h) {
-        int quarter;    // 시계 방향으로 90도씩 몇 번 돌릴지
+    // 통로 칸: 어두운 쪽이 방 바깥을 향하는 그림을 고른다
+    private static String passageFor(MazeMap map, int x, int y) {
         if (y == 0) {
-            quarter = 0;                        // 위쪽 가장자리
+            return PASSAGE_UP;                  // 위쪽 가장자리
         } else if (x == map.getWidth() - 1) {
-            quarter = 1;                        // 오른쪽
+            return PASSAGE_RIGHT;               // 오른쪽
         } else if (y == map.getHeight() - 1) {
-            quarter = 2;                        // 아래쪽
+            return PASSAGE_DOWN;                // 아래쪽
         } else if (x == 0) {
-            quarter = 3;                        // 왼쪽
-        } else {
-            quarter = 0;                        // 가장자리가 아니면 그대로
+            return PASSAGE_LEFT;                // 왼쪽
         }
-        AffineTransform old = g.getTransform();
-        g.translate(left + w / 2.0, top + h / 2.0);
-        g.rotate(Math.PI / 2 * quarter);
-        // 90도 돌리면 가로세로가 바뀌므로 그릴 크기도 바꾼다
-        int dw = (quarter % 2 == 0) ? w : h;
-        int dh = (quarter % 2 == 0) ? h : w;
-        g.drawImage(passage, -dw / 2, -dh / 2, dw, dh, null);
-        g.setTransform(old);
-    }
-
-    private static BufferedImage cut(BufferedImage set, int[] cell, double cw, double ch) {
-        int x = (int) Math.round(cell[0] * cw);
-        int y = (int) Math.round(cell[1] * ch);
-        int w = (int) Math.round((cell[0] + 1) * cw) - x;
-        int h = (int) Math.round((cell[1] + 1) * ch) - y;
-        return set.getSubimage(x, y, w, h);
+        return PASSAGE_UP;                      // 가장자리가 아니면 위쪽 그림
     }
 
     private RoomImages() {
