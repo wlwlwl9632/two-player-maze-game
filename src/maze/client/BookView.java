@@ -3,6 +3,7 @@ package maze.client;
 import java.awt.BorderLayout;
 import java.awt.CardLayout;
 import java.awt.Color;
+import java.awt.BasicStroke;
 import java.awt.Font;
 import java.awt.GradientPaint;
 import java.awt.Graphics;
@@ -10,6 +11,9 @@ import java.awt.Graphics2D;
 import java.awt.GridLayout;
 import java.awt.Insets;
 import java.awt.RenderingHints;
+import java.awt.geom.Area;
+import java.awt.geom.Ellipse2D;
+import java.awt.geom.Path2D;
 import java.io.IOException;
 import java.util.ArrayList;
 import java.util.List;
@@ -27,7 +31,7 @@ import javax.swing.SwingConstants;
 //  ┌──────── 가죽 표지 ────────┐
 //  │ ┌─────────┬┬─────────┐ │
 //  │ │          ││ 쪽 제목  │ │
-//  │ │ (빈 쪽)  ││ 내용     │ │   왼쪽 쪽은 비워 두고, 오른쪽 쪽에 내용 (길면 스크롤)
+//  │ │ (문양)   ││ 내용     │ │   왼쪽 쪽은 문양만, 오른쪽 쪽에 내용 (길면 스크롤)
 //  │ │          ││ ◀ 3/8 ▶ │ │
 //  │ └─────────┴┴─────────┘ │
 //  └────────────────────────┘
@@ -53,6 +57,9 @@ public class BookView extends JPanel {
     static final Color INK = new Color(0x3B2A1A);          // 본문 글씨
     static final Color INK_TITLE = new Color(0x7A2E1A);    // 쪽 제목 글씨
     private static final int COVER_W = 10;                 // 표지 두께 (종이 바깥 테두리)
+    private static final Color ORNAMENT = new Color(0x9C7A45);   // 왼쪽 쪽 문양 (바랜 금색 잉크)
+
+    private final boolean storyBook;   // 동화책이면 달 · 별 문양, 해석의 책이면 세모 문양 (책상 위 표지와 같은 모양)
 
     private final List<String> titles = new ArrayList<>();
     private String bookTitle = "";
@@ -60,6 +67,7 @@ public class BookView extends JPanel {
 
     // indexPath 예: "/book/guide/index.txt"
     public BookView(String indexPath) {
+        storyBook = indexPath.contains("/story");
         // 왼쪽 반 = 빈 쪽, 오른쪽 반 = 내용 쪽. 종이 · 표지는 paintComponent가 그린다
         setLayout(new GridLayout(1, 2, 0, 0));
         setBackground(Theme.PANEL);
@@ -197,6 +205,82 @@ public class BookView extends JPanel {
         // 종이 테두리
         g.setColor(PAPER_EDGE);
         g.drawRect(px, py, pw - 1, ph - 1);
+
+        // 왼쪽 쪽 문양 (책등 그림자 바깥쪽에)
+        drawOrnament(g, px, py, pw / 2 - shade / 2, ph);
         g.dispose();
+    }
+
+    // 왼쪽 쪽: 두 줄 테두리 + 네 귀퉁이 마름모 + 가운데 문양
+    private void drawOrnament(Graphics2D g, int x, int y, int w, int h) {
+        Color line = new Color(ORNAMENT.getRed(), ORNAMENT.getGreen(), ORNAMENT.getBlue(), 170);
+        Color faint = new Color(ORNAMENT.getRed(), ORNAMENT.getGreen(), ORNAMENT.getBlue(), 90);
+        int m = 14;
+        g.setColor(line);
+        g.setStroke(new BasicStroke(1.6f));
+        g.drawRect(x + m, y + m, w - m * 2, h - m * 2);
+        g.setColor(faint);
+        g.setStroke(new BasicStroke(1f));
+        g.drawRect(x + m + 5, y + m + 5, w - m * 2 - 10, h - m * 2 - 10);
+
+        // 귀퉁이 마름모
+        g.setColor(line);
+        int d = 5;
+        int[][] corners = { { x + m, y + m }, { x + w - m, y + m }, { x + m, y + h - m }, { x + w - m, y + h - m } };
+        for (int[] c : corners) {
+            g.fillPolygon(new int[] { c[0], c[0] + d, c[0], c[0] - d }, new int[] { c[1] - d, c[1], c[1] + d, c[1] }, 4);
+        }
+
+        // 가운데 문양: 동그라미 두 줄 안에 세모(해석의 책) 또는 달 · 별(동화책)
+        int cx = x + w / 2;
+        int cy = y + h / 2;
+        int r = Math.max(20, Math.min(w, h) / 4);
+        g.setColor(line);
+        g.setStroke(new BasicStroke(1.8f));
+        g.drawOval(cx - r, cy - r, r * 2, r * 2);
+        g.setColor(faint);
+        g.setStroke(new BasicStroke(1f));
+        g.drawOval(cx - r - 6, cy - r - 6, r * 2 + 12, r * 2 + 12);
+
+        g.setColor(line);
+        if (storyBook) {
+            // 초승달: 큰 원에서 오른쪽으로 비킨 원을 뺀 모양
+            int mr = r * 3 / 5;
+            Area moon = new Area(new Ellipse2D.Double(cx - mr - r / 6.0, cy - mr, mr * 2, mr * 2));
+            moon.subtract(new Area(new Ellipse2D.Double(cx - mr + r / 6.0 + mr / 3.0, cy - mr - mr / 5.0, mr * 2, mr * 2)));
+            g.fill(moon);
+            g.fill(star(cx + r * 0.45, cy - r * 0.35, r * 0.18));
+            g.fill(star(cx + r * 0.25, cy + r * 0.35, r * 0.12));
+        } else {
+            // 세모 + 안쪽 세모 + 가운데 점 (책상 위 해석의 책 표지 문양)
+            int t = r * 7 / 10;
+            int[] xs = { cx, cx + t * 87 / 100, cx - t * 87 / 100 };
+            int[] ys = { cy - t, cy + t / 2, cy + t / 2 };
+            g.setStroke(new BasicStroke(2f));
+            g.drawPolygon(xs, ys, 3);
+            int u = t / 2;
+            g.setStroke(new BasicStroke(1.2f));
+            g.drawPolygon(new int[] { cx, cx + u * 87 / 100, cx - u * 87 / 100 },
+                    new int[] { cy - u + t / 6, cy + u / 2 + t / 6, cy + u / 2 + t / 6 }, 3);
+            g.fillOval(cx - 2, cy + t / 6 - 2, 5, 5);
+        }
+    }
+
+    // 별 모양 (꼭짓점 5개)
+    private static Path2D star(double cx, double cy, double r) {
+        Path2D p = new Path2D.Double();
+        for (int i = 0; i < 10; i++) {
+            double a = -Math.PI / 2 + i * Math.PI / 5;
+            double rr = (i % 2 == 0) ? r : r * 0.45;
+            double px = cx + Math.cos(a) * rr;
+            double py = cy + Math.sin(a) * rr;
+            if (i == 0) {
+                p.moveTo(px, py);
+            } else {
+                p.lineTo(px, py);
+            }
+        }
+        p.closePath();
+        return p;
     }
 }
