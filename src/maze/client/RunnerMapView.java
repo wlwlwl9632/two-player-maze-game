@@ -959,6 +959,12 @@ public class RunnerMapView extends JComponent {
         ITEM_FILES.put("인형", "teddy");
     }
 
+    // 물건 그림 경로 (관찰자 책 가격 전단지도 러너 바닥과 같은 그림을 쓴다). 모르는 물건이면 null
+    static String itemImagePath(String item) {
+        String file = ITEM_FILES.get(item);
+        return file == null ? null : "/images/gimmick/" + "items/" + file + ".png";
+    }
+
     private boolean isShieldUp(int x, int y) {
         for (int i = 0; i < shieldCells.size(); i++) {
             int[] c = shieldCells.get(i);

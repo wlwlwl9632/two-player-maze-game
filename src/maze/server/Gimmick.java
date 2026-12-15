@@ -318,7 +318,7 @@ public abstract class Gimmick {
     public void onAssist() {
     }
 
-    // 도움 효과 안내를 두 화면에 (예: "방 전체를 2초 더 봅니다")
+    // 도움 효과 안내를 두 화면에 (예: "러너의 시야가 한 칸 넓어집니다")
     protected void sendAssistEffect(String text) {
         broadcast(Protocol.ASSIST_EFFECT + text);
     }

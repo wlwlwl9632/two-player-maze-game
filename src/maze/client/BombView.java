@@ -76,28 +76,16 @@ public class BombView extends JComponent {
         g2.setStroke(new BasicStroke(2f));
         g2.drawRoundRect(0, 0, bodyW, h - 1, 14, 14);
 
-        // 왼쪽 위 전구: 네모 = 정사각형, 원 = 동그라미, 타원 = 가로 2배 길쭉
+        // 몸통 위 전구: 관찰자 책 6 · 7 · 8쪽과 같은 그림 (유리 + 나사 받침). 네모 = 정사각형, 원 = 동그라미, 타원 = 가로로 길쭉
+        // 전구 뒤에 같은 색의 옅은 빛을 깔아 어두운 몸통 위에서도 색이 잘 보이게
         Color c = paintOf(bulb);
-        int bx = 12;
-        int by = 12;
-        int size = 34;
-        g2.setColor(c);
-        if (shape.equals("네모")) {
-            g2.fillRect(bx, by, size, size);
-        } else if (shape.equals("원")) {
-            g2.fillOval(bx, by, size, size);
-        } else {
-            g2.fillOval(bx, by + size / 4, size * 2, size / 2 + 4);
-        }
-        g2.setColor(Color.WHITE);
-        g2.setStroke(new BasicStroke(1.5f));
-        if (shape.equals("네모")) {
-            g2.drawRect(bx, by, size, size);
-        } else if (shape.equals("원")) {
-            g2.drawOval(bx, by, size, size);
-        } else {
-            g2.drawOval(bx, by + size / 4, size * 2, size / 2 + 4);
-        }
+        double cx = bodyW / 2.0;
+        double cy = 30;
+        double size = shape.equals("타원") ? 26 : 34;
+        g2.setColor(new Color(c.getRed(), c.getGreen(), c.getBlue(), 60));
+        g2.fillOval((int) cx - 30, (int) cy - 26, 60, 52);
+        BookPictures.drawBulbWithBase(g2, shape, cx, cy, size, c);
+        g2.setStroke(new BasicStroke(2f));
 
         // 몸통 아래: 남은 전선 수
         g2.setFont(Theme.font(Font.BOLD, 12));

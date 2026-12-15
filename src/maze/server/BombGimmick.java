@@ -21,7 +21,8 @@ import maze.common.TableFile;
 //    5개를 다 자르면 성공 → 닫힌 문(D)이 열림
 // 4. 틀린 전선 = 폭발 = 목숨 -1. **새 폭탄 없이 문이 날아가 그냥 다음 방으로** (12/02 사용자 결정, "실패 = 재도전"의 예외)
 //
-// 다음 전구 뽑기: 남은 전선 중 정답을 먼저 → 모양을 아무거나 → 그 모양 표에서 그 전선으로 가는 전구 색
+// 전구 모양은 폭탄 하나에 한 번만 (처음 들어올 때) 뽑는다 → 관찰자는 처음에 그 모양 쪽을 펴 두고 색만 듣는다
+// 다음 전구 뽑기: 남은 전선 중 정답을 먼저 → 정해 둔 모양 표에서 그 전선으로 가는 전구 색
 // (전구를 먼저 뽑으면 이미 자른 전선이 정답이 될 수 있음. 표가 1:1이라 거꾸로 찾기가 늘 된다)
 // 나갔다 와도 자른 전선 · 지금 전구는 그대로. Esc로 닫고 다시 Ctrl하면 이어서
 // 데이터: src/data/bomb_square.txt · bomb_circle.txt · bomb_oval.txt (전구 색|자를 전선) — 관찰자 책과 같은 파일
@@ -40,7 +41,8 @@ public class BombGimmick extends Gimmick {
     private final Random random = new Random();
 
     private final List<String> cut = new ArrayList<>();   // 자른 전선 (자른 순서)
-    private String shape = null;    // 지금 전구 모양 (null = 아직 안 뽑음)
+    private String shape = null;    // 전구 모양 (null = 아직 안 뽑음). 한 번 뽑으면 폭탄이 끝날 때까지 그대로
+    private int shapeIndex;         // shape의 번호 (SHAPES · bulbForWire 순서)
     private String bulb;            // 지금 전구 색
     private String answer;          // 지금 자를 전선
     private boolean exploded = false;
@@ -175,14 +177,16 @@ public class BombGimmick extends Gimmick {
 
     // ---------------- 전구 뽑기 ----------------
 
-    // 남은 전선 중 정답 → 모양 → 그 모양 표에서 그 전선으로 가는 전구 색
+    // 모양(처음 한 번만) → 남은 전선 중 정답 → 그 모양 표에서 그 전선으로 가는 전구 색
     private void pickNext() {
+        if (shape == null) {
+            shapeIndex = random.nextInt(SHAPES.length);
+            shape = SHAPES[shapeIndex];
+        }
         List<String> left = new ArrayList<>(COLORS);
         left.removeAll(cut);
         answer = left.get(random.nextInt(left.size()));
-        int s = random.nextInt(SHAPES.length);
-        shape = SHAPES[s];
-        bulb = bulbForWire.get(s).get(answer);
+        bulb = bulbForWire.get(shapeIndex).get(answer);
     }
 
     // 창 내용: 모양|전구 색|자른 전선,자른 전선…
