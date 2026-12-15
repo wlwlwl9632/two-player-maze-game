@@ -432,11 +432,48 @@ public class ClientView extends JFrame {
             }
         }
 
-        // 게임 오버 → 잠시 뒤 GAME_RESET
+        // 핸드폰 지도 방 표시 (MAP_MARK:열:행:종류, 관찰자만 받음). 게임 화면 전이면 기억해 두었다가 반영
+        else if (msg.startsWith(Protocol.MAP_MARK)) {
+            String[] d = msg.substring(Protocol.MAP_MARK.length()).split(":");
+            if (d.length == 3) {
+                try {
+                    int mx = Integer.parseInt(d[0]);
+                    int my = Integer.parseInt(d[1]);
+                    if (observerScreen != null) {
+                        observerScreen.onMapMark(mx, my, d[2]);
+                    } else if (Protocol.MARK_RELIC.equals(d[2])) {
+                        pendingMarks.add(new int[] { mx, my });
+                    }
+                } catch (NumberFormatException e) {
+                    // 잘못된 메시지는 무시
+                }
+            }
+        }
+
+        // 게임 오버 → 잠시 뒤 RESPAWN (시작 방에서 다시. 가 본 방 · 푼 기믹은 그대로)
         else if (msg.equals(Protocol.GAME_OVER)) {
-            chatPanel.appendSystem("체력이 모두 떨어졌습니다. 잠시 후 처음부터 다시 시작합니다.");
+            chatPanel.appendSystem("체력이 모두 떨어졌습니다. 잠시 후 시작 방에서 다시 시작합니다.");
             if (view() != null) {
                 view().onGameOver();
+            }
+        }
+        else if (msg.startsWith(Protocol.RESPAWN)) {
+            chatPanel.appendSystem("시작 방에서 다시 시작합니다. 가 본 방과 푼 기믹은 그대로입니다.");
+            // 죽은 방(못 푼 기믹)의 칸만 원래대로 (서버도 같은 때 되돌림). 다시 들어가면 그 기믹은 처음부터
+            String[] room = msg.substring(Protocol.RESPAWN.length()).split(":");
+            World w = getWorld();
+            if (w != null && room.length == 2) {
+                try {
+                    MazeMap dead = w.getRoom(Integer.parseInt(room[0]), Integer.parseInt(room[1]));
+                    if (dead != null) {
+                        dead.restoreTiles();
+                    }
+                } catch (NumberFormatException e) {
+                    // 잘못된 메시지는 무시
+                }
+            }
+            if (view() != null) {
+                view().onRespawn();
             }
         }
         else if (msg.equals(Protocol.GAME_RESET)) {
@@ -877,6 +914,9 @@ public class ClientView extends JFrame {
     private String shopState = "";
 
     // 전체 지도 (처음 부를 때 읽음). 화면 스레드와 이미지 미리 읽기 스레드가 함께 부르므로 synchronized
+    // 관찰자 게임 화면이 만들어지기 전에 받은 유물 방 표시 ({열, 행})
+    private final java.util.List<int[]> pendingMarks = new java.util.ArrayList<>();
+
     private synchronized World getWorld() {
         if (world == null) {
             try {
@@ -908,10 +948,16 @@ public class ClientView extends JFrame {
         pack();
         setLocationRelativeTo(null);
 
-        // 게임 화면이 만들어지기 전에 받은 방 · 체력 반영
+        // 핸드폰 지도: 갈림길 방 자리는 처음부터 보임 (가는 길은 안 보임)
+        observerScreen.markSpecialRooms(getWorld());
+        // 게임 화면이 만들어지기 전에 받은 방 · 체력 · 방 표시 반영
         if (roomX >= 0) {
             observerScreen.onRoom(roomX, roomY);
         }
+        for (int[] m : pendingMarks) {
+            observerScreen.onMapMark(m[0], m[1], Protocol.MARK_RELIC);
+        }
+        pendingMarks.clear();
         observerScreen.onHp(runnerHp);
         observerScreen.onWanted(wantedNumber);
         // 게임이 기계 방에서 시작하면 (테스트용 시작 방) 바로 미로 화면으로

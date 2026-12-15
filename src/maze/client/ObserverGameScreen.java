@@ -247,6 +247,16 @@ public class ObserverGameScreen extends JPanel {
     // 핸드폰을 펼치지 않았을 때도 지도는 계속 갱신된다 (펼치면 최신 상태가 보임)
 
     // 러너가 다른 방으로 옮김 (ROOM:열:행)
+    // 게임 시작 때 한 번: 핸드폰 지도에 갈림길 방 자리를 미리 표시 (가는 길은 안 보임)
+    public void markSpecialRooms(maze.common.World world) {
+        mapView.markSpecialRooms(world);
+    }
+
+    // MAP_MARK:열:행:종류 — 핸드폰 지도에 방 표시 (유물 방 등)
+    public void onMapMark(int roomX, int roomY, String kind) {
+        mapView.markRoom(roomX, roomY, kind);
+    }
+
     public void onRoom(int roomX, int roomY) {
         mapView.visitRoom(roomX, roomY);
     }
