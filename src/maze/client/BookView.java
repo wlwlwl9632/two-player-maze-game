@@ -31,7 +31,7 @@ import javax.swing.SwingConstants;
 //  ┌──────── 가죽 표지 ────────┐
 //  │ ┌─────────┬┬─────────┐ │
 //  │ │          ││ 쪽 제목  │ │
-//  │ │ (문양)   ││ 내용     │ │   왼쪽 쪽은 문양만, 오른쪽 쪽에 내용 (길면 스크롤)
+//  │ │ (문양)   ││ 내용     │ │   왼쪽 쪽은 문양 (쪽 파일에 @왼쪽이 있으면 그 내용), 오른쪽 쪽에 내용 (길면 스크롤)
 //  │ │          ││ ◀ 3/8 ▶ │ │
 //  │ └─────────┴┴─────────┘ │
 //  └────────────────────────┘
@@ -44,7 +44,13 @@ public class BookView extends JPanel {
 
     private final CardLayout pageLayout = new CardLayout();
     private final JPanel pageArea = Theme.clear(new JPanel(pageLayout));
+    // 왼쪽 쪽: 쪽마다 내용이 있으면 그 내용, 없으면 빈 칸(문양만 보임). 오른쪽과 같은 번호로 넘김
+    private final CardLayout leftLayout = new CardLayout();
+    private final JPanel leftArea = Theme.clear(new JPanel(leftLayout));
+    private final List<Boolean> hasLeft = new ArrayList<>();
     private final JLabel titleLabel = new JLabel();
+    // 왼쪽 쪽에 내용이 있는 쪽은 제목을 왼쪽 쪽 위에 (오른쪽 제목 자리는 비워 두어 양쪽 그림 높이를 맞춤)
+    private final JLabel leftTitleLabel = new JLabel(" ");
     private final JLabel pageLabel = new JLabel("", SwingConstants.CENTER);
     private final JButton prevButton = makeButton("◀");
     private final JButton nextButton = makeButton("▶");
@@ -75,7 +81,15 @@ public class BookView extends JPanel {
 
         JPanel right = Theme.clear(new JPanel(new BorderLayout()));
         right.setBorder(BorderFactory.createEmptyBorder(10, 12, 4, 6));   // 왼쪽은 책등 그림자만큼 더
-        add(Theme.clear(new JPanel()));   // 빈 왼쪽 쪽
+        // 왼쪽 쪽: 제목 + 내용. 오른쪽 쪽과 같은 위쪽 여백 · 같은 제목 글꼴 → 양쪽 그림이 같은 높이에서 시작
+        JPanel left = Theme.clear(new JPanel(new BorderLayout()));
+        left.setBorder(BorderFactory.createEmptyBorder(10, 10, 4, 14));   // 오른쪽은 책등 그림자만큼 더
+        leftTitleLabel.setFont(Theme.font(Font.BOLD, 15));
+        leftTitleLabel.setForeground(INK_TITLE);
+        leftTitleLabel.setBorder(BorderFactory.createEmptyBorder(0, 0, 6, 0));
+        left.add(leftTitleLabel, BorderLayout.NORTH);
+        left.add(leftArea, BorderLayout.CENTER);
+        add(left);                        // 왼쪽 쪽 (내용이 없는 쪽은 문양)
         add(right);
 
         titleLabel.setFont(Theme.font(Font.BOLD, 15));
@@ -99,7 +113,7 @@ public class BookView extends JPanel {
             BookLoader loader = new BookLoader(indexPath);
             bookTitle = loader.getBookTitle();
             for (BookLoader.Page page : loader.getPages()) {
-                addPage(page.title, page.content);
+                addPage(page.title, page.content, page.left);
             }
         } catch (IOException e) {
             // 목차를 못 읽어도 게임은 계속 (책에 이유만 보여 줌)
@@ -111,14 +125,27 @@ public class BookView extends JPanel {
 
     // 쪽 하나 추가 (맨 뒤에). 내용이 길면 스크롤된다
     public void addPage(String title, JComponent content) {
+        addPage(title, content, null);
+    }
+
+    // 왼쪽 쪽 내용(left)도 함께. null이면 왼쪽은 문양
+    public void addPage(String title, JComponent content, JComponent left) {
+        String name = String.valueOf(titles.size());
+        leftArea.add(left == null ? Theme.clear(new JPanel()) : scrollOf(left), name);
+        hasLeft.add(left != null);
+        pageArea.add(scrollOf(content), name);
+        titles.add(title == null ? "" : title);
+        showPage(current);   // 쪽 수 표시 갱신
+    }
+
+    // 쪽 내용이 길면 스크롤 (종이 색 스크롤 막대)
+    private static JScrollPane scrollOf(JComponent content) {
         JScrollPane scroll = new JScrollPane(content);
         Theme.styleScrollPane(scroll, PAPER, PAPER_EDGE.darker(), new Color(0xE6D6B0));
         scroll.getViewport().setOpaque(false);
         scroll.setOpaque(false);
         // CardLayout은 이름으로 쪽을 찾는다 → 제목이 같은 쪽이 있어도 겹치지 않게 번호를 이름으로
-        pageArea.add(scroll, String.valueOf(titles.size()));
-        titles.add(title == null ? "" : title);
-        showPage(current);   // 쪽 수 표시 갱신
+        return scroll;
     }
 
     public String getBookTitle() {
@@ -140,10 +167,19 @@ public class BookView extends JPanel {
         }
         current = Math.max(0, Math.min(index, titles.size() - 1));
         pageLayout.show(pageArea, String.valueOf(current));
+        leftLayout.show(leftArea, String.valueOf(current));
+        repaint();   // 왼쪽 문양을 그릴지 다시 정함
 
         // 제목 없는 쪽(동화책)은 책 제목을 보여 줌
         String title = titles.get(current);
-        titleLabel.setText(title.isEmpty() ? bookTitle : title);
+        String shown = title.isEmpty() ? bookTitle : title;
+        if (hasLeft.get(current)) {
+            leftTitleLabel.setText(shown);
+            titleLabel.setText(" ");      // 높이는 그대로 (오른쪽 그림이 왼쪽과 같은 높이에서 시작)
+        } else {
+            leftTitleLabel.setText(" ");
+            titleLabel.setText(shown);
+        }
         pageLabel.setText((current + 1) + " / " + titles.size());
         prevButton.setEnabled(current > 0);
         nextButton.setEnabled(current < titles.size() - 1);
@@ -207,12 +243,17 @@ public class BookView extends JPanel {
         g.drawRect(px, py, pw - 1, ph - 1);
 
         // 왼쪽 쪽 문양 (책등 그림자 바깥쪽에)
-        drawOrnament(g, px, py, pw / 2 - shade / 2, ph);
+        boolean leftContent = !hasLeft.isEmpty() && hasLeft.get(current);
+        drawOrnament(g, px, py, pw / 2 - shade / 2, ph, !leftContent);
         g.dispose();
     }
 
     // 왼쪽 쪽: 두 줄 테두리 + 네 귀퉁이 마름모 + 가운데 문양
-    private void drawOrnament(Graphics2D g, int x, int y, int w, int h) {
+    // emblem = false면 아무것도 안 그림 (왼쪽 쪽에 제목 · 내용이 있는 쪽은 오른쪽 쪽처럼 깨끗한 종이)
+    private void drawOrnament(Graphics2D g, int x, int y, int w, int h, boolean emblem) {
+        if (!emblem) {
+            return;
+        }
         Color line = new Color(ORNAMENT.getRed(), ORNAMENT.getGreen(), ORNAMENT.getBlue(), 170);
         Color faint = new Color(ORNAMENT.getRed(), ORNAMENT.getGreen(), ORNAMENT.getBlue(), 90);
         int m = 14;

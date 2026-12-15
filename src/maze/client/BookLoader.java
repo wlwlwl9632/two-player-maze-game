@@ -46,19 +46,27 @@ import maze.common.TableFile;
 //   | 칸 | 칸 |                     표 (이어진 '|' 줄 = 표 하나, 첫 줄은 제목 줄)
 //   @표 /data/파일.txt | 제목 | 제목  데이터 파일을 표로 (서버와 같은 파일)
 //   @동물 /data/animals.txt          색칠된 동물 그림
+//   @가격 · @할인 · @전구 · @전선      그림 쪽 (BookPictures 위쪽 설명)
+//   @왼쪽 / @오른쪽                  이 줄 아래 내용을 왼쪽 쪽 / 오른쪽 쪽에 (없으면 모두 오른쪽, 왼쪽은 문양)
 //   // 주석
 //
 // 쪽 파일은 화면에만 쓰고 네트워크로 보내지 않으므로 ':'를 써도 된다 (그래서 DataFile로 읽지 않음)
 public class BookLoader {
 
-    // 쪽 하나: 제목 + 화면에 보일 내용
+    // 쪽 하나: 제목 + 화면에 보일 내용 (+ 왼쪽 쪽 내용. 없으면 null → 왼쪽은 문양)
     public static class Page {
         public final String title;
         public final JComponent content;
+        public final JComponent left;
 
         Page(String title, JComponent content) {
+            this(title, content, null);
+        }
+
+        Page(String title, JComponent content, JComponent left) {
             this.title = title;
             this.content = content;
+            this.left = left;
         }
     }
 
@@ -66,6 +74,8 @@ public class BookLoader {
     private static final Color CELL = new Color(0xF8EED6);       // 표 칸 바탕
     private static final Color LINE = new Color(0xB89B6A);       // 표 선
     private static final Color HEAD = new Color(0xE3CFA2);       // 표 제목 줄
+
+    private static final String PRICE_FILE = "/data/prices.txt";   // 세일 전단지의 원래 값 (줄 긋기)
 
     private String bookTitle = "";
     private final List<Page> pages = new ArrayList<>();
@@ -102,7 +112,9 @@ public class BookLoader {
     // 줄을 차례로 보며 '#'이 나오면 새 쪽, 나머지는 지금 쪽에 블록(글 · 표 · 그림)으로 붙인다
     private void readPageFile(String path) throws IOException {
         String title = null;         // 지금 만드는 쪽의 제목 (null = 아직 '#' 전)
-        PagePanel body = null;
+        PagePanel right = null;      // 오른쪽 쪽 내용
+        PagePanel left = null;       // 왼쪽 쪽 내용 (@왼쪽이 나와야 생김)
+        PagePanel body = null;       // 지금 내용을 붙이는 쪽 (right 또는 left)
         StringBuilder text = new StringBuilder();   // 모으는 중인 본문 글
         List<String[]> table = new ArrayList<>();   // 모으는 중인 '|' 표
 
@@ -113,10 +125,12 @@ public class BookLoader {
             if (line.startsWith("#")) {
                 if (body != null) {
                     flush(body, text, table);
-                    pages.add(new Page(title, body));
+                    pages.add(new Page(title, right, left));
                 }
                 title = line.substring(1).strip();
-                body = new PagePanel();
+                right = new PagePanel();
+                left = null;
+                body = right;
                 continue;
             }
             if (body == null) {
@@ -126,6 +140,18 @@ public class BookLoader {
                 throw new IOException("첫 내용 줄 앞에 '# 제목' 줄이 있어야 합니다: " + path);
             }
 
+            if (line.equals("@왼쪽") || line.equals("@오른쪽")) {
+                flush(body, text, table);
+                if (line.equals("@왼쪽")) {
+                    if (left == null) {
+                        left = new PagePanel();
+                    }
+                    body = left;
+                } else {
+                    body = right;
+                }
+                continue;
+            }
             if (line.startsWith("|")) {
                 flushText(body, text);
                 table.add(splitRow(line));
@@ -141,7 +167,7 @@ public class BookLoader {
             throw new IOException("쪽이 하나도 없습니다 ('# 제목' 줄 필요): " + path);
         }
         flush(body, text, table);
-        pages.add(new Page(title, body));
+        pages.add(new Page(title, right, left));
     }
 
     // "| a | b |" → {"a", "b"} (앞뒤 '|'는 있어도 없어도 됨)
@@ -177,6 +203,20 @@ public class BookLoader {
             }
             if (kind.equals("동물")) {
                 return new AnimalPicture(TableFile.load(dataPath, 3));
+            }
+            String option = words.length > 2 ? words[2] : null;   // 범위 "1-6" 또는 전구 모양
+            if (kind.equals("가격")) {
+                return new BookPictures.PriceFlyer(BookPictures.range(TableFile.load(dataPath, 2), option));
+            }
+            if (kind.equals("할인")) {
+                return new BookPictures.SaleFlyer(BookPictures.range(TableFile.load(dataPath, 2), option),
+                        TableFile.load(PRICE_FILE, 2));
+            }
+            if (kind.equals("전구")) {
+                return new BookPictures.BulbPicture(dataPath);           // "@전구 네모" → 두 번째 낱말이 모양
+            }
+            if (kind.equals("전선")) {
+                return new BookPictures.WirePicture(TableFile.load(dataPath, 2), option == null ? "원" : option);
             }
             throw new IOException("모르는 명령입니다: " + line);
         } catch (IOException e) {
