@@ -536,7 +536,14 @@ public class RunnerGameScreen extends JPanel {
     public void onGameOver() {
         controlsLocked = true;
         miniGame.close();
-        mapView.setOverlay("게임 오버", "잠시 후 처음부터 다시 시작합니다.", new Color(0xFF5A5A));
+        mapView.setOverlay("게임 오버", "잠시 후 시작 방에서 다시 시작합니다.", new Color(0xFF5A5A));
+    }
+
+    // 시작 방에서 다시 (RESPAWN): 게임 오버 화면만 걷고 조작을 풂. 찾은 단서 · 상호작용 기록은 그대로
+    public void onRespawn() {
+        controlsLocked = false;
+        miniGame.close();
+        mapView.setOverlay(null, null, null);
     }
 
     // 처음부터 다시 시작: 찾은 단서와 상호작용 기록도 모두 지운다
