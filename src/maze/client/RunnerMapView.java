@@ -749,53 +749,63 @@ public class RunnerMapView extends JComponent {
                                 (int) Math.round(cellW), (int) Math.round(cellH), null);
                     }
                 } else if (tile == MazeMap.OBSTACLE) {
-                    g2.setColor(new Color(0x7A5230));
-                    g2.fill(cellRect(x, y, 6));
-                    g2.setColor(new Color(0x3E2914));
-                    g2.setStroke(new BasicStroke(3f));
-                    RoundRectangle2D r = cellRect(x, y, 6);
-                    g2.drawLine((int) r.getX(), (int) r.getY(), (int) r.getMaxX(), (int) r.getMaxY());
-                    g2.drawLine((int) r.getMaxX(), (int) r.getY(), (int) r.getX(), (int) r.getMaxY());
+                    // 장애물 · 가시 (그림 gimmick/spike.png, 없으면 임시 그림: 갈색 상자)
+                    if (!drawGimmickImage(g2, "spike", x, y)) {
+                        g2.setColor(new Color(0x7A5230));
+                        g2.fill(cellRect(x, y, 6));
+                        g2.setColor(new Color(0x3E2914));
+                        g2.setStroke(new BasicStroke(3f));
+                        RoundRectangle2D r = cellRect(x, y, 6);
+                        g2.drawLine((int) r.getX(), (int) r.getY(), (int) r.getMaxX(), (int) r.getMaxY());
+                        g2.drawLine((int) r.getMaxX(), (int) r.getY(), (int) r.getX(), (int) r.getMaxY());
+                    }
                 } else if (tile == MazeMap.LEVER) {
-                    // 레버 (임시 그림: 받침 + 손잡이)
-                    RoundRectangle2D r = cellRect(x, y, 0);
-                    double cx = r.getCenterX();
-                    double cy = r.getCenterY();
-                    g2.setColor(new Color(0x4A4F66));
-                    g2.fillRoundRect((int) (cx - 14), (int) (cy + 6), 28, 10, 4, 4);
-                    g2.setColor(new Color(0xC9A46A));
-                    g2.setStroke(new BasicStroke(4f, BasicStroke.CAP_ROUND, BasicStroke.JOIN_ROUND));
-                    g2.drawLine((int) cx, (int) (cy + 8), (int) (cx + 12), (int) (cy - 14));
-                    g2.setColor(new Color(0xE85B4B));
-                    g2.fillOval((int) (cx + 7), (int) (cy - 19), 10, 10);
+                    // 레버 (그림 gimmick/lever.png, 없으면 임시 그림: 받침 + 손잡이)
+                    if (!drawGimmickImage(g2, "lever", x, y)) {
+                        RoundRectangle2D r = cellRect(x, y, 0);
+                        double cx = r.getCenterX();
+                        double cy = r.getCenterY();
+                        g2.setColor(new Color(0x4A4F66));
+                        g2.fillRoundRect((int) (cx - 14), (int) (cy + 6), 28, 10, 4, 4);
+                        g2.setColor(new Color(0xC9A46A));
+                        g2.setStroke(new BasicStroke(4f, BasicStroke.CAP_ROUND, BasicStroke.JOIN_ROUND));
+                        g2.drawLine((int) cx, (int) (cy + 8), (int) (cx + 12), (int) (cy - 14));
+                        g2.setColor(new Color(0xE85B4B));
+                        g2.fillOval((int) (cx + 7), (int) (cy - 19), 10, 10);
+                    }
                 } else if (tile == MazeMap.DEVICE) {
-                    // 기믹 장치 (임시 그림: 화면이 있는 작은 기계, 지형주). 조사하면 미니게임 창
-                    RoundRectangle2D r = cellRect(x, y, 14);
-                    g2.setColor(new Color(0x3B4058));
-                    g2.fill(r);
-                    g2.setColor(new Color(0x8A90A8));
-                    g2.setStroke(new BasicStroke(2f));
-                    g2.draw(r);
-                    double glow = 0.6 + 0.4 * Math.sin(System.currentTimeMillis() / 400.0);
-                    g2.setColor(new Color(90, 200, 255, (int) (120 + 100 * glow)));
-                    g2.fillRoundRect((int) (r.getX() + r.getWidth() * 0.18), (int) (r.getY() + r.getHeight() * 0.18),
-                            (int) (r.getWidth() * 0.64), (int) (r.getHeight() * 0.42), 6, 6);
+                    // 기믹 장치 (지형주). 조사하면 미니게임 창. 그림 gimmick/device.png, 폭탄 방은 bomb.png
+                    // 없으면 임시 그림: 화면이 있는 작은 기계
+                    if (!drawGimmickImage(g2, "bomb".equals(map.getProp("gimmick", "")) ? "bomb" : "device", x, y)) {
+                        RoundRectangle2D r = cellRect(x, y, 14);
+                        g2.setColor(new Color(0x3B4058));
+                        g2.fill(r);
+                        g2.setColor(new Color(0x8A90A8));
+                        g2.setStroke(new BasicStroke(2f));
+                        g2.draw(r);
+                        double glow = 0.6 + 0.4 * Math.sin(System.currentTimeMillis() / 400.0);
+                        g2.setColor(new Color(90, 200, 255, (int) (120 + 100 * glow)));
+                        g2.fillRoundRect((int) (r.getX() + r.getWidth() * 0.18), (int) (r.getY() + r.getHeight() * 0.18),
+                                (int) (r.getWidth() * 0.64), (int) (r.getHeight() * 0.42), 6, 6);
+                    }
                 } else if (tile == MazeMap.NOTE) {
-                    // 쪽지 (임시 그림: 접힌 종이 한 장, 지형주). 색은 조사해야 알 수 있게 모두 같은 그림
-                    RoundRectangle2D r = cellRect(x, y, 0);
-                    int cx = (int) r.getCenterX();
-                    int cy = (int) r.getCenterY();
-                    int[] px = { cx - 11, cx + 5, cx + 11, cx + 11, cx - 11 };
-                    int[] py = { cy - 13, cy - 13, cy - 7, cy + 13, cy + 13 };
-                    g2.setColor(new Color(0xE8DFC8));
-                    g2.fillPolygon(px, py, 5);
-                    g2.setColor(new Color(0x8C7B5A));
-                    g2.setStroke(new BasicStroke(1.5f));
-                    g2.drawPolygon(px, py, 5);
-                    g2.drawLine(cx + 5, cy - 13, cx + 5, cy - 7);
-                    g2.drawLine(cx + 5, cy - 7, cx + 11, cy - 7);
-                    g2.drawLine(cx - 6, cy - 2, cx + 6, cy - 2);   // 글씨 줄
-                    g2.drawLine(cx - 6, cy + 4, cx + 6, cy + 4);
+                    // 쪽지 (지형주, 그림 gimmick/note.png, 없으면 임시 그림: 접힌 종이 한 장). 색은 조사해야 알 수 있게 모두 같은 그림
+                    if (!drawGimmickImage(g2, "note", x, y)) {
+                        RoundRectangle2D r = cellRect(x, y, 0);
+                        int cx = (int) r.getCenterX();
+                        int cy = (int) r.getCenterY();
+                        int[] px = { cx - 11, cx + 5, cx + 11, cx + 11, cx - 11 };
+                        int[] py = { cy - 13, cy - 13, cy - 7, cy + 13, cy + 13 };
+                        g2.setColor(new Color(0xE8DFC8));
+                        g2.fillPolygon(px, py, 5);
+                        g2.setColor(new Color(0x8C7B5A));
+                        g2.setStroke(new BasicStroke(1.5f));
+                        g2.drawPolygon(px, py, 5);
+                        g2.drawLine(cx + 5, cy - 13, cx + 5, cy - 7);
+                        g2.drawLine(cx + 5, cy - 7, cx + 11, cy - 7);
+                        g2.drawLine(cx - 6, cy - 2, cx + 6, cy - 2);   // 글씨 줄
+                        g2.drawLine(cx - 6, cy + 4, cx + 6, cy + 4);
+                    }
                 } else if (tile == MazeMap.CARD) {
                     // 카드 (카드 짝 맞추기, 지형주). 서버가 CARD를 보내기 전에는 뒷면
                     int i = tileIndex(MazeMap.CARD, x, y);
@@ -805,27 +815,51 @@ public class RunnerMapView extends JComponent {
                     int cw = ch * 3 / 4;
                     CardFace.draw(g2, (int) (r.getCenterX() - cw / 2), (int) (r.getCenterY() - ch / 2), cw, ch, fruit);
                 } else if (tile == MazeMap.DOLL) {
-                    // 인형 (거짓말하는 인형 임시 그림: 동그란 머리 + 치마 몸 + 번호, 지형주)
+                    // 인형 (거짓말하는 인형, 지형주). 그림 doll1~4.png 위에 번호. 그림이 없으면 임시 그림: 동그란 머리 + 치마 몸
                     RoundRectangle2D r = cellRect(x, y, 0);
                     int cx = (int) r.getCenterX();
                     int top = (int) r.getY();
                     int h = (int) r.getHeight();
-                    g2.setColor(new Color(0xC0504D));                                  // 몸
-                    g2.fillPolygon(new int[] { cx - h / 4, cx + h / 4, cx + h / 3, cx - h / 3 },
-                            new int[] { top + h * 9 / 20, top + h * 9 / 20, top + h * 17 / 20, top + h * 17 / 20 }, 4);
-                    g2.setColor(new Color(0xF2D3B3));                                  // 머리
-                    g2.fillOval(cx - h / 6, top + h / 10, h / 3, h / 3);
-                    g2.setColor(new Color(0x5A3A22));                                  // 머리카락
-                    g2.fillArc(cx - h / 6, top + h / 10, h / 3, h / 3, 0, 180);
-                    g2.setColor(Color.WHITE);                                          // 번호
-                    g2.setFont(Theme.font(Font.BOLD, Math.max(11, h / 4)));
                     String no = String.valueOf(tileIndex(MazeMap.DOLL, x, y) + 1);
-                    g2.drawString(no, cx - g2.getFontMetrics().stringWidth(no) / 2, top + h * 4 / 5);
+                    g2.setFont(Theme.font(Font.BOLD, Math.max(11, h / 4)));
+                    if (drawGimmickImage(g2, "doll" + no, x, y)) {
+                        // 그림 위 번호: 어떤 색 그림이든 보이게 오른쪽 아래 어두운 동그라미 안에
+                        int d = h / 3;
+                        int bx = (int) r.getMaxX() - d - 2;
+                        int by = (int) r.getMaxY() - d - 2;
+                        g2.setColor(new Color(20, 20, 30, 200));
+                        g2.fillOval(bx, by, d, d);
+                        g2.setColor(Color.WHITE);
+                        FontMetrics fm = g2.getFontMetrics();
+                        g2.drawString(no, bx + (d - fm.stringWidth(no)) / 2, by + (d + fm.getAscent() - fm.getDescent()) / 2);
+                    } else {
+                        g2.setColor(new Color(0xC0504D));                                  // 몸
+                        g2.fillPolygon(new int[] { cx - h / 4, cx + h / 4, cx + h / 3, cx - h / 3 },
+                                new int[] { top + h * 9 / 20, top + h * 9 / 20, top + h * 17 / 20, top + h * 17 / 20 }, 4);
+                        g2.setColor(new Color(0xF2D3B3));                                  // 머리
+                        g2.fillOval(cx - h / 6, top + h / 10, h / 3, h / 3);
+                        g2.setColor(new Color(0x5A3A22));                                  // 머리카락
+                        g2.fillArc(cx - h / 6, top + h / 10, h / 3, h / 3, 0, 180);
+                        g2.setColor(Color.WHITE);                                          // 번호
+                        g2.drawString(no, cx - g2.getFontMetrics().stringWidth(no) / 2, top + h * 4 / 5);
+                    }
                 } else if (tile == MazeMap.ITEM_SPOT) {
-                    // 가게 물건 (물건 줍기 임시 그림: 나무 상자 + 이름, 지형주). 담은 물건 · SHOP 전에는 빈 바닥
+                    // 가게 물건 (물건 줍기, 지형주). 담은 물건 · SHOP 전에는 빈 바닥
+                    // 그림 items/영어이름.png + 아래에 이름 띠 (가격표를 이름으로 찾으니까). 그림이 없으면 임시 그림: 나무 상자 + 이름
                     int i = tileIndex(MazeMap.ITEM_SPOT, x, y);
                     String item = (shopItems != null && i >= 0 && i < shopItems.length) ? shopItems[i] : "";
-                    if (!item.isEmpty()) {
+                    String file = ITEM_FILES.get(item);
+                    if (!item.isEmpty() && file != null && drawGimmickImage(g2, "items/" + file, x, y)) {
+                        RoundRectangle2D r = cellRect(x, y, 2);
+                        g2.setFont(Theme.font(Font.BOLD, Math.max(10, (int) (r.getHeight() / 5))));
+                        FontMetrics fm = g2.getFontMetrics();
+                        int bh = fm.getHeight();
+                        int by = (int) r.getMaxY() - bh;
+                        g2.setColor(new Color(20, 20, 30, 190));
+                        g2.fillRoundRect((int) r.getX(), by, (int) r.getWidth(), bh, 6, 6);
+                        g2.setColor(Color.WHITE);
+                        g2.drawString(item, (int) (r.getCenterX() - fm.stringWidth(item) / 2), by + fm.getAscent());
+                    } else if (!item.isEmpty()) {
                         RoundRectangle2D r = cellRect(x, y, 6);
                         g2.setColor(new Color(0x9C6B3E));
                         g2.fill(r);
@@ -838,16 +872,18 @@ public class RunnerMapView extends JComponent {
                         g2.drawString(item, (int) (r.getCenterX() - sw / 2), (int) (r.getCenterY() + r.getHeight() / 10));
                     }
                 } else if (tile == MazeMap.COUNTER) {
-                    // 계산대 (임시 그림: 회색 책상 + "계산", 지형주). 여기 서서 Ctrl = 계산
-                    RoundRectangle2D r = cellRect(x, y, 4);
-                    g2.setColor(new Color(0x4F5B6E));
-                    g2.fill(r);
-                    g2.setColor(new Color(0xC9D2E0));
-                    g2.setStroke(new BasicStroke(2f));
-                    g2.draw(r);
-                    g2.setFont(Theme.font(Font.BOLD, Math.max(10, (int) (r.getHeight() / 4))));
-                    int sw = g2.getFontMetrics().stringWidth("계산");
-                    g2.drawString("계산", (int) (r.getCenterX() - sw / 2), (int) (r.getCenterY() + r.getHeight() / 10));
+                    // 계산대 (지형주, 그림 gimmick/counter.png, 없으면 임시 그림: 회색 책상 + "계산"). 여기 서서 Ctrl = 계산
+                    if (!drawGimmickImage(g2, "counter", x, y)) {
+                        RoundRectangle2D r = cellRect(x, y, 4);
+                        g2.setColor(new Color(0x4F5B6E));
+                        g2.fill(r);
+                        g2.setColor(new Color(0xC9D2E0));
+                        g2.setStroke(new BasicStroke(2f));
+                        g2.draw(r);
+                        g2.setFont(Theme.font(Font.BOLD, Math.max(10, (int) (r.getHeight() / 4))));
+                        int sw = g2.getFontMetrics().stringWidth("계산");
+                        g2.drawString("계산", (int) (r.getCenterX() - sw / 2), (int) (r.getCenterY() + r.getHeight() / 10));
+                    }
                 } else if (tile >= '1' && tile <= '4') {
                     // 수상한 남자 (서버가 남자 자리 F를 그림 번호로 바꿈). 그림은 관찰자 현상수배 포스터와 같은 파일
                     BufferedImage man = Theme.loadImage("/images/wanted/man" + tile + ".png");
@@ -858,23 +894,27 @@ public class RunnerMapView extends JComponent {
                         g2.drawImage(man, (int) (r.getCenterX() - mw / 2), (int) r.getY(), mw, mh, null);
                     }
                 } else if (tile == MazeMap.ALTAR) {
-                    // 제단 (임시 그림: 돌 받침, 지형주). 여기 서서 Ctrl = 위의 인형
-                    RoundRectangle2D r = cellRect(x, y, 10);
-                    g2.setColor(new Color(0x6E6A80));
-                    g2.fillRoundRect((int) r.getX(), (int) (r.getCenterY()), (int) r.getWidth(), (int) (r.getHeight() / 2), 6, 6);
-                    g2.setColor(new Color(0xA9A4C2));
-                    g2.setStroke(new BasicStroke(2f));
-                    g2.drawRoundRect((int) r.getX(), (int) (r.getCenterY()), (int) r.getWidth(), (int) (r.getHeight() / 2), 6, 6);
+                    // 제단 (지형주, 그림 gimmick/altar.png, 없으면 임시 그림: 돌 받침). 여기 서서 Ctrl = 위의 인형
+                    if (!drawGimmickImage(g2, "altar", x, y)) {
+                        RoundRectangle2D r = cellRect(x, y, 10);
+                        g2.setColor(new Color(0x6E6A80));
+                        g2.fillRoundRect((int) r.getX(), (int) (r.getCenterY()), (int) r.getWidth(), (int) (r.getHeight() / 2), 6, 6);
+                        g2.setColor(new Color(0xA9A4C2));
+                        g2.setStroke(new BasicStroke(2f));
+                        g2.drawRoundRect((int) r.getX(), (int) (r.getCenterY()), (int) r.getWidth(), (int) (r.getHeight() / 2), 6, 6);
+                    }
                 } else if (tile == MazeMap.DOOR) {
-                    // 닫힌 문 (임시 그림: 나무 문짝). 서버가 TILE로 바닥으로 바꾸면 다음 프레임부터 사라진다
-                    g2.setColor(new Color(0x5B4632));
-                    g2.fill(cellRect(x, y, 3));
-                    g2.setColor(new Color(0x2A1F18));
-                    g2.setStroke(new BasicStroke(3f));
-                    RoundRectangle2D r = cellRect(x, y, 3);
-                    for (int i = 1; i <= 3; i++) {
-                        int lx = (int) (r.getX() + r.getWidth() * i / 4);
-                        g2.drawLine(lx, (int) r.getY(), lx, (int) r.getMaxY());
+                    // 닫힌 문 (그림 gimmick/door.png, 없으면 임시 그림: 나무 문짝). 서버가 TILE로 바닥으로 바꾸면 다음 프레임부터 사라진다
+                    if (!drawGimmickImage(g2, "door", x, y)) {
+                        g2.setColor(new Color(0x5B4632));
+                        g2.fill(cellRect(x, y, 3));
+                        g2.setColor(new Color(0x2A1F18));
+                        g2.setStroke(new BasicStroke(3f));
+                        RoundRectangle2D r = cellRect(x, y, 3);
+                        for (int i = 1; i <= 3; i++) {
+                            int lx = (int) (r.getX() + r.getWidth() * i / 4);
+                            g2.drawLine(lx, (int) r.getY(), lx, (int) r.getMaxY());
+                        }
                     }
                 } else if (tile == MazeMap.EXIT) {
                     g2.setColor(new Color(60, 200, 90, 120));
@@ -885,6 +925,38 @@ public class RunnerMapView extends JComponent {
                 }
             }
         }
+    }
+
+    // ---- 지형주 기믹 칸 그림 ----
+    // 그림 파일: /images/gimmick/이름.png (128x110, 배경 투명. 칸 크기에 맞춰 늘려 그림)
+    // 파일이 없으면 false → 부른 쪽이 원래 임시 그림(코드 그림)을 그린다.
+    // Theme.loadImage가 없는 파일도 null로 기억해 두므로 매 프레임 파일을 다시 찾지 않는다
+    private boolean drawGimmickImage(Graphics2D g2, String name, int x, int y) {
+        BufferedImage img = Theme.loadImage("/images/gimmick/" + name + ".png");
+        if (img == null) {
+            return false;
+        }
+        g2.drawImage(img, (int) Math.round(x * cellW), (int) Math.round(y * cellH),
+                (int) Math.round(cellW), (int) Math.round(cellH), null);
+        return true;
+    }
+
+    // 물건 줍기 물건 이름 → 그림 파일 이름 (/images/gimmick/items/파일.png)
+    // prices.txt는 서버 · 관찰자 책이 2칸(물건|가격)으로 읽어서 칸을 늘리지 않고 여기에 둔다. 물건을 늘리면 여기도 한 줄
+    private static final java.util.Map<String, String> ITEM_FILES = new java.util.HashMap<>();
+    static {
+        ITEM_FILES.put("가위", "scissors");
+        ITEM_FILES.put("종이책", "book");
+        ITEM_FILES.put("우산", "umbrella");
+        ITEM_FILES.put("시계", "clock");
+        ITEM_FILES.put("컵", "cup");
+        ITEM_FILES.put("모자", "hat");
+        ITEM_FILES.put("장갑", "gloves");
+        ITEM_FILES.put("열쇠고리", "keyring");
+        ITEM_FILES.put("손전등", "flashlight");
+        ITEM_FILES.put("공책", "notebook");
+        ITEM_FILES.put("물병", "bottle");
+        ITEM_FILES.put("인형", "teddy");
     }
 
     private boolean isShieldUp(int x, int y) {
