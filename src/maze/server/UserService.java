@@ -68,7 +68,7 @@ public class UserService extends Thread {
                 clientSocket.close();
             }
         } catch (IOException e) {
-            e.printStackTrace();
+            server.AppendText(playerName + " 소켓 닫기 오류: " + e.getMessage());
         }
     }
 

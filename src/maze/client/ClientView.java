@@ -263,7 +263,6 @@ public class ClientView extends JFrame {
         // 플레이어 번호 수신
         if (msg.startsWith(Protocol.PLAYER)) {
             playerNumber = Integer.parseInt(msg.substring(Protocol.PLAYER.length()));
-            System.out.println("내 번호: Player" + playerNumber);
         }
         // 두 플레이어의 역할 상태 수신
         else if (msg.startsWith(Protocol.ROLE_STATE)) {
@@ -276,8 +275,6 @@ public class ClientView extends JFrame {
                 if (!getMyRole().equals(Protocol.NONE)) {
                     selectionPending = false;
                 }
-                System.out.println("Player1: " + player1Role);
-                System.out.println("Player2: " + player2Role);
                 // 양쪽 화면 갱신
                 updateRoleScreen();
             }
@@ -286,7 +283,6 @@ public class ClientView extends JFrame {
         // 역할 선택 거부
         else if (msg.startsWith(Protocol.ROLE_REJECTED)) {
             selectionPending = false;
-            System.out.println("역할 선택 거부: " + msg);
 
             // 최신 서버 상태에 맞춰 화면 갱신
             updateRoleScreen();
@@ -640,9 +636,9 @@ public class ClientView extends JFrame {
             JOptionPane.showMessageDialog(this, "상대 플레이어와 연결이 끊어졌습니다.");
         }
 
-        // 기타 메시지
+        // 처리하지 않는 메시지 (프로토콜이 어긋났을 때 알아보도록 콘솔에 남김)
         else {
-            System.out.println("서버 메시지: " + msg);
+            System.err.println("처리하지 않는 서버 메시지: " + msg);
         }
     }
 
@@ -836,9 +832,6 @@ public class ClientView extends JFrame {
         currentScreen = GAME_SCREEN;
         observerButton.setVisible(false);
         runnerButton.setVisible(false);
-        System.out.println("게임 시작!");
-        System.out.println("내 번호: Player" + playerNumber);
-        System.out.println("내 역할: " + getMyRole());
 
         // 역할에 맞는 게임 화면으로 교체
         if (getMyRole().equals(Protocol.RUNNER)) {
