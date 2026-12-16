@@ -72,10 +72,10 @@ public final class Theme {
             if (in != null) {
                 img = ImageIO.read(in);
             } else {
-                System.out.println("이미지를 찾을 수 없습니다: " + path);
+                System.err.println("이미지를 찾을 수 없습니다: " + path);
             }
         } catch (IOException e) {
-            System.out.println("이미지 읽기 오류: " + path);
+            System.err.println("이미지 읽기 오류: " + path);
         }
         cache.put(path, img);
         return img;

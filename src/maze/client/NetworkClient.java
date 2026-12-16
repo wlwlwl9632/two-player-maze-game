@@ -39,7 +39,6 @@ public class NetworkClient {
             // 출력 스트림
             dos = new DataOutputStream(socket.getOutputStream());
             connected = true;
-            System.out.println("서버 연결 성공!");
 
             // 서버 메시지 수신 스레드
             ListenNetwork listener = new ListenNetwork(dis, this, view);
@@ -61,7 +60,7 @@ public class NetworkClient {
                 dos.flush();
             }
         } catch (IOException e) {
-            System.out.println("메시지 전송 오류");
+            System.err.println("메시지 전송 오류: " + e.getMessage());
             close();
         }
     }

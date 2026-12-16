@@ -40,7 +40,7 @@ public class StoryShelf extends JPanel {
         try {
             indexPaths = DataFile.loadLines(shelfPath);
         } catch (IOException e) {
-            System.out.println("동화책 목록 읽기 실패: " + e.getMessage());
+            System.err.println("동화책 목록 읽기 실패: " + e.getMessage());
             add(Theme.makeText(e.getMessage(), new Color(0xFF7A7A), 12), BorderLayout.CENTER);
             return;
         }

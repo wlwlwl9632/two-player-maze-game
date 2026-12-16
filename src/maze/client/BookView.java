@@ -117,7 +117,7 @@ public class BookView extends JPanel {
             }
         } catch (IOException e) {
             // 목차를 못 읽어도 게임은 계속 (책에 이유만 보여 줌)
-            System.out.println("책 목차 읽기 실패: " + e.getMessage());
+            System.err.println("책 목차 읽기 실패: " + e.getMessage());
             addPage("책을 읽지 못했습니다", Theme.makeText(e.getMessage(), new Color(0xB03A2E), 12));
         }
         showPage(0);

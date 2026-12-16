@@ -92,7 +92,7 @@ public class BookLoader {
                 try {
                     readPageFile(pagePath);
                 } catch (IOException e) {
-                    System.out.println("책 쪽 읽기 실패: " + e.getMessage());
+                    System.err.println("책 쪽 읽기 실패: " + e.getMessage());
                     pages.add(new Page("(읽지 못한 쪽)", errorText(e.getMessage())));
                 }
             }
@@ -220,7 +220,7 @@ public class BookLoader {
             }
             throw new IOException("모르는 명령입니다: " + line);
         } catch (IOException e) {
-            System.out.println("책 데이터 읽기 실패: " + e.getMessage());
+            System.err.println("책 데이터 읽기 실패: " + e.getMessage());
             return errorText(e.getMessage());
         }
     }
