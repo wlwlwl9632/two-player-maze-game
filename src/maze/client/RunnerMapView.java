@@ -67,6 +67,9 @@ public class RunnerMapView extends JComponent {
     private final BufferedImage machineOn = Theme.loadImage("/images/tiles/machine_on.png");
     private final BufferedImage gateImg = Theme.loadImage("/images/tiles/gate.png");
     private boolean keyTaken = false;
+    // 소지품 (ITEMS) · 포탈 켜짐 (PORTAL). 비석 밝기는 가진 유물 수로 정한다
+    private java.util.Set<String> items = new java.util.LinkedHashSet<>();
+    private boolean portalOn = false;
     private boolean gateOpen = false;
     private long gateOpenTime = 0;    // 문이 열리는 애니메이션용 (0이면 바로 열린 상태)
     // 관찰자 벽 (기계 방). 관찰자 화면에서는 칸을 클릭해 세우고 지운다
@@ -135,6 +138,9 @@ public class RunnerMapView extends JComponent {
     // 방을 옮김 (ROOM). 뒤이어 오는 POS로 러너가 새 방에 바로 놓인다
     public void setMap(MazeMap newMap) {
         this.map = newMap;
+        portalOn = false;   // 포탈 방이면 서버가 ROOM 뒤에 PORTAL을 보낸다
+        laserAim = new int[0];  // 레이저 방이면 서버가 ROOM 뒤에 LASER를 보낸다
+        laserSolved = false;
         // 새 방은 일단 어둡게. 불을 켜 둔 방이면 서버가 ROOM 바로 뒤에 LIT을 보낸다
         lit = false;
         // 함정 방이면 방패 블록 칸을 찾아 둔다 (상태는 서버가 SHIELDS로 보낸다)
@@ -166,7 +172,10 @@ public class RunnerMapView extends JComponent {
         // 물건 줍기 가게도 밝게 (물건 이름을 읽어야 하므로)
         if (gimmickName.equals("arrows") || gimmickName.equals("guard") || gimmickName.equals("fireball")
                 || gimmickName.equals("card_match") || gimmickName.equals("wanted_man")
-                || gimmickName.equals("shop")) {
+                || gimmickName.equals("shop")
+                || !newMap.getProp("laser_colors", "").isEmpty()
+                || newMap.getIntProp("safe_path", 0) == 1
+                || newMap.getIntProp("paint", 0) == 1) {           // 길 찾기 방도 밝게   // 레이저 방도 밝게 (레이저 색과 번호를 한눈에 봐야 하므로)
             lit = true;
             litTime = 0;
         }
@@ -326,6 +335,14 @@ public class RunnerMapView extends JComponent {
     }
 
     // 관찰자 화면은 문양을 숨긴다
+    // 길 찾기 방의 숨은 길(h)을 보여 줄지 (관찰자 화면만 true)
+    private boolean showSafePath = false;
+
+    public void setShowSafePath(boolean show) {
+        showSafePath = show;
+        repaint();
+    }
+
     public void setHideGlyphs(boolean hide) {
         hideGlyphs = hide;
     }
@@ -407,6 +424,148 @@ public class RunnerMapView extends JComponent {
             }
         }
         arrows = list;
+    }
+
+    // 소지품 (ITEMS)
+    public void setItems(java.util.Set<String> items) {
+        this.items = items;
+        repaint();
+    }
+
+    // 지금 방 포탈이 켜졌는지 (PORTAL)
+    public void setPortalOn(boolean on) {
+        portalOn = on;
+        repaint();
+    }
+
+    // 레이저 방 (LASER): 발사기마다 쏘는 번호판 순서, 풀었는지
+    private int[] laserAim = new int[0];
+    private boolean laserSolved = false;
+
+    public void setLaser(int[] aim, boolean solved) {
+        laserAim = aim;
+        laserSolved = solved;
+        repaint();
+    }
+
+    private static final java.util.Map<String, Color> LASER_COLORS = new java.util.HashMap<>();
+    static {
+        LASER_COLORS.put("red", new Color(255, 70, 70));
+        LASER_COLORS.put("blue", new Color(80, 140, 255));
+        LASER_COLORS.put("yellow", new Color(255, 225, 60));
+        LASER_COLORS.put("orange", new Color(255, 150, 50));
+        LASER_COLORS.put("green", new Color(70, 220, 110));
+    }
+
+    // 레이저 발사기 · 번호판 · 열쇠 장치 그림과 레이저 줄기
+    private void drawLaserRoom(Graphics2D g2) {
+        String[] colors = map.getProp("laser_colors", "").split(",");
+        String[] numbers = map.getProp("laser_numbers", "").split(",");
+        if (colors.length == 0 || colors[0].isEmpty()) {
+            return;
+        }
+        java.util.List<int[]> emitters = new java.util.ArrayList<>();
+        java.util.List<int[]> plates = new java.util.ArrayList<>();
+        for (int y = 0; y < map.getHeight(); y++) {
+            for (int x = 0; x < map.getWidth(); x++) {
+                char t = map.getTile(x, y);
+                if (t == MazeMap.LASER) {
+                    emitters.add(new int[] { x, y });
+                } else if (t == MazeMap.LASER_PLATE) {
+                    plates.add(new int[] { x, y });
+                } else if (t == MazeMap.KEY_DEVICE) {
+                    drawCells(g2, Theme.loadImage("/images/tiles/key_device_" + (laserSolved ? "on" : "off") + ".png"),
+                            x, y, 1, 1);
+                }
+            }
+        }
+        for (int i = 0; i < plates.size() && i < numbers.length; i++) {
+            int[] p = plates.get(i);
+            drawCells(g2, Theme.loadImage("/images/tiles/laser_plate_" + numbers[i].trim() + ".png"), p[0], p[1], 1, 1);
+        }
+        // 레이저 줄기: 발사기 총구(칸 오른쪽 끝) → 번호판 받는 구멍(칸 왼쪽 끝). 살짝 깜빡이는 빛
+        java.awt.Stroke old = g2.getStroke();
+        double pulse = 0.75 + 0.25 * Math.sin(System.currentTimeMillis() / 160.0);
+        for (int i = 0; i < emitters.size() && i < colors.length; i++) {
+            int target = i < laserAim.length ? laserAim[i] : 0;
+            if (target >= plates.size()) {
+                continue;
+            }
+            int[] e = emitters.get(i);
+            int[] p = plates.get(target);
+            Color c = LASER_COLORS.getOrDefault(colors[i].trim(), Color.WHITE);
+            int x1 = (int) Math.round((e[0] + 0.95) * cellW);
+            int y1 = (int) Math.round((e[1] + 0.51) * cellH);
+            int x2 = (int) Math.round((p[0] + 0.12) * cellW);
+            int y2 = (int) Math.round((p[1] + 0.55) * cellH);
+            g2.setStroke(new BasicStroke(9f, BasicStroke.CAP_ROUND, BasicStroke.JOIN_ROUND));
+            g2.setColor(new Color(c.getRed(), c.getGreen(), c.getBlue(), (int) (70 * pulse)));
+            g2.drawLine(x1, y1, x2, y2);
+            g2.setStroke(new BasicStroke(3f, BasicStroke.CAP_ROUND, BasicStroke.JOIN_ROUND));
+            g2.setColor(new Color(c.getRed(), c.getGreen(), c.getBlue(), 230));
+            g2.drawLine(x1, y1, x2, y2);
+            g2.setStroke(new BasicStroke(1f));
+            g2.setColor(new Color(255, 255, 255, 200));
+            g2.drawLine(x1, y1, x2, y2);
+        }
+        g2.setStroke(old);
+        // 발사기는 줄기 위에 (총구가 줄기를 덮게)
+        for (int i = 0; i < emitters.size() && i < colors.length; i++) {
+            int[] e = emitters.get(i);
+            drawCells(g2, Theme.loadImage("/images/tiles/laser_emitter_" + colors[i].trim() + ".png"), e[0], e[1], 1, 1);
+        }
+    }
+
+    private int relicCount() {
+        if (items.contains("relic_mystic_full")) {
+            return 4;
+        }
+        int n = 0;
+        for (String id : new String[] { "relic_mystic", "relic_1", "relic_2", "relic_3" }) {
+            if (items.contains(id)) {
+                n++;
+            }
+        }
+        return n;
+    }
+
+    // 그림 한 장을 칸 (x, y)부터 w x h 칸 크기로
+    private void drawCells(Graphics2D g2, BufferedImage img, double x, double y, double w, double h) {
+        if (img != null) {
+            g2.drawImage(img, (int) Math.round(x * cellW), (int) Math.round(y * cellH),
+                    (int) Math.round(w * cellW), (int) Math.round(h * cellH), null);
+        }
+    }
+
+    // 90도 돌린 그림 (세로 벽에 다는 문). 한 번 만든 것은 다시 씀
+    private final java.util.Map<BufferedImage, BufferedImage> rotatedCache = new java.util.HashMap<>();
+
+    private BufferedImage rotated(BufferedImage src) {
+        if (src == null) {
+            return null;
+        }
+        return rotatedCache.computeIfAbsent(src, s -> {
+            BufferedImage r = new BufferedImage(s.getHeight(), s.getWidth(), BufferedImage.TYPE_INT_ARGB);
+            Graphics2D g = r.createGraphics();
+            g.translate(s.getHeight(), 0);
+            g.rotate(Math.PI / 2);
+            g.drawImage(s, 0, 0, null);
+            g.dispose();
+            return r;
+        });
+    }
+
+    // 같은 글자 칸이 이어진 덩어리의 크기 (포탈 2x3, 출구 2x1). (x, y)가 덩어리의 왼쪽 위일 때만 의미 있음
+    private int[] blockSize(int x, int y, char t) {
+        int w = 0;
+        while (map.getTile(x + w, y) == t) {
+            w++;
+        }
+        int h = 0;
+        while (map.getTile(x, y + h) == t) {
+            h++;
+        }
+        return new int[] { w, h };
     }
 
     // 열쇠를 얻었는지 (KEY)
@@ -876,13 +1035,115 @@ public class RunnerMapView extends JComponent {
                         int lx = (int) (r.getX() + r.getWidth() * i / 4);
                         g2.drawLine(lx, (int) r.getY(), lx, (int) r.getMaxY());
                     }
-                } else if (tile == MazeMap.EXIT) {
-                    g2.setColor(new Color(60, 200, 90, 120));
-                    g2.fill(cellRect(x, y, 4));
-                    g2.setColor(new Color(90, 230, 120));
+                } else if (tile == MazeMap.LETTER) {
+                    // 편지 (밟거나 보고 Ctrl → letter_text)
+                    drawCells(g2, Theme.loadImage("/images/tiles/letter.png"), x, y, 1, 1);
+                } else if (tile == MazeMap.KEY_DEVICE && map.getIntProp("paint", 0) == 1) {
+                    // 칠하기 방 기계 (보고 Ctrl → 글씨가 맞으면 문이 열리고, 틀리면 칠한 칸이 모두 지워짐)
+                    // 문이 열렸으면(잠긴 문 Z가 없으면) 초록 불
+                    drawCells(g2, Theme.loadImage("/images/tiles/key_device_"
+                            + (hasTile(MazeMap.LOCKED) ? "off" : "on") + ".png"), x, y, 1, 1);
+                } else if (tile == MazeMap.PICKUP) {
+                    // 주울 물건: 방 파일의 item= 이름 그림 (두루마리는 scroll_item). 위아래로 살짝 떠 있음
+                    String id = map.getProp("item", "");
+                    BufferedImage img = Theme.loadImage("/images/tiles/" + (id.equals("scroll") ? "scroll_item" : id) + ".png");
+                    double bob = Math.sin(System.currentTimeMillis() / 300.0) * 0.06;
+                    drawCells(g2, img, x, y + bob, 1, 1);
+                } else if (tile == MazeMap.LOCKED || tile == MazeMap.UNLOCKED) {
+                    // 아이템 문 (양쪽으로 열리는 문): door_style = iron / gold / relic
+                    // 위 · 아래 가장자리처럼 가로로 붙은 문 칸은 한 장으로 넓게 (양쪽 문이 가운데에서 갈라짐)
+                    String style = map.getProp("door_style", "iron");
+                    BufferedImage img = Theme.loadImage("/images/tiles/door_" + style
+                            + (tile == MazeMap.LOCKED ? "_closed" : "_open") + ".png");
+                    boolean vertical = map.getTile(x - 1, y) != tile && map.getTile(x + 1, y) != tile
+                            && (map.getTile(x, y - 1) == tile || map.getTile(x, y + 1) == tile);
+                    if (vertical) {
+                        // 왼쪽 · 오른쪽 가장자리처럼 세로로 붙은 문 칸은 90도 돌린 한 장 (위아래로 갈라짐)
+                        if (map.getTile(x, y - 1) != tile) {
+                            int h = 0;
+                            while (map.getTile(x, y + h) == tile) {
+                                h++;
+                            }
+                            drawCells(g2, rotated(img), x, y, 1, h);
+                        }
+                    } else if (map.getTile(x - 1, y) != tile) {
+                        int w = 0;
+                        while (map.getTile(x + w, y) == tile) {
+                            w++;
+                        }
+                        drawCells(g2, img, x, y, w, 1);
+                    }
+                } else if (tile == MazeMap.PAINTED) {
+                    // 칠한 바닥 (칠하기 방): 주황색
+                    RoundRectangle2D r = cellRect(x, y, 2);
+                    g2.setColor(new Color(255, 140, 30, 200));
+                    g2.fill(r);
+                    g2.setStroke(new BasicStroke(1.5f));
+                    g2.setColor(new Color(200, 95, 10));
+                    g2.draw(r);
+                } else if (tile == MazeMap.SAFE_PATH && showSafePath) {
+                    // 숨은 길: 관찰자 화면에만 은은하게 빛나는 칸
+                    double glow = 0.75 + 0.25 * Math.sin(System.currentTimeMillis() / 300.0);
+                    RoundRectangle2D r = cellRect(x, y, 4);
+                    g2.setColor(new Color(255, 214, 90, (int) (95 * glow)));
+                    g2.fill(r);
                     g2.setStroke(new BasicStroke(2f));
-                    g2.draw(cellRect(x, y, 4));
+                    g2.setColor(new Color(255, 226, 120, (int) (220 * glow)));
+                    g2.draw(r);
+                } else if (tile == MazeMap.STELE) {
+                    // 비석: 가진 유물 수(0~4)만큼 밝아짐
+                    drawCells(g2, Theme.loadImage("/images/tiles/stele_" + relicCount() + ".png"), x, y, 1, 1);
+                } else if (tile == MazeMap.PORTAL) {
+                    // 포탈 (2x3칸 한 장): 왼쪽 위 칸에서 한 번만 그림
+                    if (map.getTile(x - 1, y) != MazeMap.PORTAL && map.getTile(x, y - 1) != MazeMap.PORTAL) {
+                        int[] wh = blockSize(x, y, MazeMap.PORTAL);
+                        drawCells(g2, Theme.loadImage(portalOn ? "/images/tiles/portal_on.png"
+                                : "/images/tiles/portal_off.png"), x, y, wh[0], wh[1]);
+                    }
                 }
+                // 출구(E)는 배경(RoomImages)의 금빛 통로 그림(exit_up/right/down/left)으로 그려진다
+            }
+        }
+        drawLaserRoom(g2);
+        drawPaintAnswer(g2);
+    }
+
+    // 바닥 글씨 방: 칠해야 할 칸(paint_answer)을 흰 점선으로 (관찰자 화면만)
+    // 지금 방에 이 글자 칸이 하나라도 있는지
+    private boolean hasTile(char c) {
+        for (int y = 0; y < map.getHeight(); y++) {
+            for (int x = 0; x < map.getWidth(); x++) {
+                if (map.getTile(x, y) == c) {
+                    return true;
+                }
+            }
+        }
+        return false;
+    }
+
+    private void drawPaintAnswer(Graphics2D g2) {
+        String answer = map.getProp("paint_answer", "");
+        if (!showSafePath || answer.isEmpty()) {
+            return;
+        }
+        String[] at = map.getProp("paint_at", "0,0").split(",");
+        int ax = Integer.parseInt(at[0].trim());
+        int ay = Integer.parseInt(at[1].trim());
+        String[] rows = answer.split("/");
+        java.awt.Stroke dash = new BasicStroke(2f, BasicStroke.CAP_ROUND, BasicStroke.JOIN_ROUND, 1f, new float[] { 5f, 4f }, 0f);
+        for (int ry = 0; ry < rows.length; ry++) {
+            for (int rx = 0; rx < rows[ry].length(); rx++) {
+                if (rows[ry].charAt(rx) != 'X') {
+                    continue;
+                }
+                RoundRectangle2D r = cellRect(ax + rx, ay + ry, 5);
+                if (map.getTile(ax + rx, ay + ry) != MazeMap.PAINTED) {
+                    g2.setColor(new Color(255, 255, 255, 45));
+                    g2.fill(r);
+                }
+                g2.setStroke(dash);
+                g2.setColor(new Color(255, 255, 255, 230));
+                g2.draw(r);
             }
         }
     }

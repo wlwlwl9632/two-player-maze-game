@@ -36,6 +36,7 @@ public class Protocol {
     public static final String HP = "HP:";                        // HP:남은체력
     public static final String GAME_OVER = "GAME_OVER";           // 체력 0
     public static final String GAME_RESET = "GAME_RESET";         // 처음부터 다시 (뒤이어 POS, HP가 온다)
+    public static final String RESPAWN = "RESPAWN";               // 체력 0 뒤 러너만 시작 자리로 (소지품 · 연 문 · 단서 등은 그대로. 뒤이어 HP, ROOM, POS)
     public static final String CLEAR = "CLEAR";                   // 출구 도착
     // 방 불 켜기 (스위치 발판)
     // 클라이언트(러너) → 서버 : 스위치 발판 위에서 Ctrl
@@ -148,6 +149,14 @@ public class Protocol {
     // 지금 방의 칸 하나가 바뀜 (문 열림 등). 좌표는 지금 방 기준, 글자는 MazeMap의 칸 글자
     // 바뀐 칸이 있는 방에 다시 들어오면 ROOM 바로 뒤에 다시 보낸다
     public static final String TILE = "TILE:";                    // TILE:x:y:글자
+    // 서버 → 둘 다: 러너의 소지품 (주운 순서, 쉼표로). 예: ITEMS:key_silver,relic_mystic   "ITEMS:" = 빈 소지품
+    public static final String ITEMS = "ITEMS:";
+    // 서버 → 둘 다: 지금 방 포탈이 켜졌는지 (포탈 방에 들어올 때 · 켤 때). PORTAL:0 / PORTAL:1
+    public static final String PORTAL = "PORTAL:";
+    // 서버 → 둘 다: 레이저 방 상태. LASER:쏘는번호판0,…(발사기 위에서부터, 번호판 순서 0~):풀었으면1/아니면0
+    public static final String LASER = "LASER:";
+    // 서버 → 둘 다: 러너를 잠깐 멈춤 (길 찾기 방에 들어올 때). HOLD:밀리초. 그동안 서버도 이동을 받지 않음
+    public static final String HOLD = "HOLD:";
     // 서버 → 러너만: 지금 방 전체를 n초 동안 보여 준 뒤, 그 방에서는 시야를 아주 좁게 (기억 가시방)
     // 보여 주는 동안 이동은 서버가 막는다. 기믹을 풀면(GIMMICK_CLEAR) · 방을 옮기면(ROOM) 시야가 원래대로
     public static final String PREVIEW = "PREVIEW:";              // PREVIEW:초

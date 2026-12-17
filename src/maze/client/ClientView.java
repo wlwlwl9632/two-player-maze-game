@@ -434,13 +434,21 @@ public class ClientView extends JFrame {
 
         // 게임 오버 → 잠시 뒤 GAME_RESET
         else if (msg.equals(Protocol.GAME_OVER)) {
-            chatPanel.appendSystem("체력이 모두 떨어졌습니다. 잠시 후 처음부터 다시 시작합니다.");
+            chatPanel.appendSystem("체력이 모두 떨어졌습니다. 잠시 후 러너가 처음 시작 자리로 돌아갑니다.");
             if (view() != null) {
                 view().onGameOver();
             }
         }
+        // 러너만 시작 자리로 (소지품 · 열린 문 · 단서 등은 그대로. 뒤이어 HP · ROOM · POS가 온다)
+        else if (msg.equals(Protocol.RESPAWN)) {
+            chatPanel.appendSystem("러너가 처음 시작 자리로 돌아왔습니다.");
+            if (view() != null) {
+                view().onRespawn();
+            }
+        }
         else if (msg.equals(Protocol.GAME_RESET)) {
             chatPanel.appendSystem("처음부터 다시 시작합니다.");
+            RunnerGameScreen.resetGuides();
             // 기믹이 바꾼 칸(열린 문 등)을 모든 방에서 원래대로 (서버도 같은 때 되돌림)
             World w = getWorld();
             if (w != null) {
@@ -538,6 +546,31 @@ public class ClientView extends JFrame {
                 if (observerScreen != null) {
                     observerScreen.onWanted(wantedNumber);
                 }
+            }
+        }
+
+        // 러너의 소지품 (ITEMS:a,b,…, 둘 다 받음). 화면이 생기기 전에 온 것은 itemsState에 두었다가 넣어 준다
+        else if (msg.startsWith(Protocol.ITEMS)) {
+            itemsState = msg.substring(Protocol.ITEMS.length());
+            if (view() != null) {
+                view().onItems(itemsState, true);
+            }
+        }
+
+        // 지금 방 포탈이 켜졌는지 (PORTAL:0|1)
+        else if (msg.startsWith(Protocol.HOLD)) {
+            if (view() != null) {
+                view().onHold(Integer.parseInt(msg.substring(Protocol.HOLD.length())));
+            }
+        }
+        else if (msg.startsWith(Protocol.LASER)) {
+            if (view() != null) {
+                view().onLaser(msg.substring(Protocol.LASER.length()));
+            }
+        }
+        else if (msg.startsWith(Protocol.PORTAL)) {
+            if (view() != null) {
+                view().onPortal(msg.endsWith("1"));
             }
         }
 
@@ -835,7 +868,9 @@ public class ClientView extends JFrame {
         }
         // 관찰자도 러너와 같은 화면을 보는 방: 기계 방(guard), 파이어볼 방(fireball)
         String gimmick = room.getProp("gimmick", "");
-        boolean guardRoom = gimmick.equals("guard") || gimmick.equals("fireball");
+        boolean guardRoom = gimmick.equals("guard") || gimmick.equals("fireball")
+                || room.getIntProp("safe_path", 0) == 1     // 길 찾기 방: 관찰자 화면에만 숨은 길이 보임
+                || room.getIntProp("paint", 0) == 1;        // 바닥 글씨 방: 관찰자 화면에만 정답 글씨가 보임
         if (guardRoom && observerRoomView == null) {
             chatBounds = chatPanel.getBounds();
             observerScreen.remove(chatPanel);
@@ -844,7 +879,12 @@ public class ClientView extends JFrame {
             revalidate();
             repaint();
             observerRoomView.onHp(runnerHp);
-            chatPanel.appendSystem(gimmick.equals("fireball")
+            observerRoomView.onItems(itemsState, false);
+            chatPanel.appendSystem(room.getIntProp("paint", 0) == 1
+                    ? "러너가 바닥 글씨 방에 들어왔습니다. 흰 점선 칸에 칠하도록 채팅으로 알려 주세요. 다 칠하면 기계를 확인하게 하세요."
+                    : room.getIntProp("safe_path", 0) == 1
+                    ? "러너가 길 찾기 방에 들어왔습니다. 빛나는 칸이 안전한 길입니다. 채팅으로 길을 알려 주세요."
+                    : gimmick.equals("fireball")
                     ? "러너가 기계 방에 들어왔습니다. 왼쪽 Ctrl로 기계를 작동시키면 블록이 바뀝니다."
                     : "러너가 기계 방에 들어왔습니다. 칸을 클릭해 벽을 세우거나 지우세요. (최대 3개, 서로 붙여서)");
         } else if (guardRoom) {
@@ -856,6 +896,7 @@ public class ClientView extends JFrame {
             revalidate();
             repaint();
             observerRoomView.onHp(runnerHp);
+            observerRoomView.onItems(itemsState, false);
         } else if (observerRoomView != null) {
             observerRoomView.stop();
             observerRoomView.remove(chatPanel);
@@ -875,6 +916,7 @@ public class ClientView extends JFrame {
 
     // 물건 줍기 가게의 마지막 물건 목록 ("물건,물건,,…", 가게 방이 아니면 "")
     private String shopState = "";
+    private String itemsState = "";
 
     // 전체 지도 (처음 부를 때 읽음). 화면 스레드와 이미지 미리 읽기 스레드가 함께 부르므로 synchronized
     private synchronized World getWorld() {
@@ -954,5 +996,6 @@ public class ClientView extends JFrame {
         }
         // 화면이 만들어지기 전에 받은 가게 물건 (게임이 가게 방에서 시작할 때)
         runnerScreen.onShop(shopState);
+        runnerScreen.onItems(itemsState, false);
     }
 }

@@ -69,8 +69,12 @@ public final class RoomImages {
                 BufferedImage tile;
                 if (t == MazeMap.WALL) {
                     tile = wall;
-                } else if (t == MazeMap.PASSAGE || t == MazeMap.GATE) {
+                } else if (t == MazeMap.PASSAGE || t == MazeMap.GATE
+                        || t == MazeMap.LOCKED || t == MazeMap.UNLOCKED) {
                     tile = Theme.loadImage(passageFor(map, x, y));
+                } else if (t == MazeMap.EXIT) {
+                    // 출구: 통로처럼 생겼고 바깥쪽으로 갈수록 금빛으로 진해짐 (exit_up/right/down/left)
+                    tile = Theme.loadImage(passageFor(map, x, y).replace("passage_", "exit_"));
                 } else {
                     tile = floor;
                 }
