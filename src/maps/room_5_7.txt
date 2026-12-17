@@ -16,13 +16,13 @@
 //  t  세모 문양   s  네모 문양   o  동그라미 문양   x  X 문양   r  별 문양
 //
 // 설정
-//   code        : 번호 기계의 정답 (단서를 만든 뒤 바꾸기. 지금은 임시 값)
+//   code        : 번호 기계의 정답. (8,3) 단서 방 두루마리(저울 문제)의 답: 세모3 네모4 동그라미1 X7 별9 → 34179
 //   arrow_sides=D, arrow_cols=2-11 : 아래쪽 벽에서 2~11번 열로만 쏨
 //   arrow_pierce=1 : 벽 · 블록을 통과 (파이어볼)
 //   arrow_style=fire : 파이어볼 그림으로 그림
 //   arrow_every / arrow_wait / arrow_step / arrow_aim / arrow_lead : room_5_10.txt 설명과 같음
 gimmick=fireball
-code=12345
+code=34179
 arrow_sides=D
 arrow_cols=2-11
 arrow_pierce=1

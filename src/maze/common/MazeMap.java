@@ -51,6 +51,18 @@ public class MazeMap {
     public static final char ITEM_SPOT = 'U'; // 물건 자리 (물건 줍기 기믹. 바닥처럼 지나감. 물건 이름은 서버가 SHOP으로 보냄)
     public static final char COUNTER = 'T';   // 계산대 (물건 줍기 기믹. 바닥처럼 지나감. 여기 서서 조사 = 계산)
     public static final char MAN_SPOT = 'F';  // 남자 자리 (수상한 남자 기믹. 서버가 TILE로 그림 번호 '1'~'4'로 바꿔 세움. 지나갈 수 없음)
+    // 소지품 · 아이템 문 · 비석 · 포탈 (최정혁)
+    public static final char PICKUP = 'Y';     // 주울 수 있는 물건 (방 파일 item=이름. 밟고 Ctrl → 소지품. 주우면 바닥으로 바뀜)
+    public static final char LOCKED = 'Z';     // 아이템 문 (방 가장자리 통로 자리. door_need=아이템,… 을 가지고 문을 보고 Ctrl → 열림)
+    public static final char UNLOCKED = 'z';   // 열린 아이템 문 (통로처럼 지나감)
+    public static final char STELE = 'R';      // 비석 (지나갈 수 없음. 보고 Ctrl → 가진 유물 수에 따라 대사 · 밝기)
+    public static final char LASER = 'e';      // 레이저 발사기 (지나갈 수 없음. 보고 Ctrl → 쏘는 번호판을 한 칸 아래로. laser_colors=색,… 위에서부터)
+    public static final char LASER_PLATE = 'n'; // 레이저 번호판 (지나갈 수 없음. laser_numbers=번호,… 위에서부터)
+    public static final char KEY_DEVICE = 'k'; // 열쇠 장치 (지나갈 수 없음. 레이저를 다 맞추면 불이 초록으로, laser_key_at=x,y 칸에 item= 물건이 나옴)
+    public static final char SAFE_PATH = 'h';  // 숨은 길 (safe_path 방. 바닥처럼 걸음. 관찰자 화면에만 보임. 이 방에서 바닥 '.'을 밟으면 체력 -1, 입구로)
+    public static final char LETTER = 'l';     // 편지 (바닥처럼 걸음. 밟거나 보고 Ctrl → 방 파일 letter_text= 글을 읽음)
+    public static final char PAINTED = 'q';    // 칠한 바닥 (paint 방. 바닥에 서서 Ctrl → 주황색 ↔ 다시 Ctrl → 바닥. 바닥처럼 걸음)
+    public static final char PORTAL = 'O';     // 포탈 (2x3칸. portal_to=열,행. 신비한 유물로 Ctrl → 활성화, 밟으면 이동)
 
     public static boolean isGlyph(char t) {
         return t == GLYPH_TRIANGLE || t == GLYPH_SQUARE || t == GLYPH_CIRCLE
@@ -167,7 +179,8 @@ public class MazeMap {
     // 걸어서 들어갈 수 있는 칸인지
     public boolean isWalkable(int x, int y) {
         char t = getTile(x, y);
-        return t != WALL && t != OBSTACLE && t != DOOR;
+        return t != WALL && t != OBSTACLE && t != DOOR && t != STELE
+                && t != LASER && t != LASER_PLATE && t != KEY_DEVICE;
     }
 
     // ---------------- 칸 바꾸기 (기믹: 문 열기, 가시 솟기 등) ----------------
