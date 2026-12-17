@@ -122,7 +122,7 @@ public class MazeMap {
                     imagePath = line.substring("image=".length()).trim();
                     continue;
                 }
-                // 기믹 이름 (예: gimmick=test). 칸 줄로 읽히지 않도록 rows.add보다 먼저 거른다
+                // 기믹 이름 (예: gimmick=bomb). 칸 줄로 읽히지 않도록 rows.add보다 먼저 거른다
                 if (line.startsWith("gimmick=")) {
                     gimmickName = line.substring("gimmick=".length()).trim();
                 }

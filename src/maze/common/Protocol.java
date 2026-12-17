@@ -36,7 +36,14 @@ public class Protocol {
     public static final String HP = "HP:";                        // HP:남은체력
     public static final String GAME_OVER = "GAME_OVER";           // 체력 0
     public static final String GAME_RESET = "GAME_RESET";         // 처음부터 다시 (뒤이어 POS, HP가 온다)
-    public static final String RESPAWN = "RESPAWN";               // 체력 0 뒤 러너만 시작 자리로 (소지품 · 연 문 · 단서 등은 그대로. 뒤이어 HP, ROOM, POS)
+    // 게임 오버 뒤 다시 시작: 러너만 시작 방으로 (가 본 방 · 푼 기믹 · 열린 문은 그대로). 뒤이어 ROOM · POS · HP
+    // RESPAWN:열:행 = 그 방(죽은 방, 못 푼 기믹)의 칸을 원래대로 되돌림. RESPAWN: (뒤가 빈칸) = 되돌릴 방 없음
+    public static final String RESPAWN = "RESPAWN:";
+    // 서버 → 관찰자만: 핸드폰 지도에 방 표시 (가는 길은 안 보이고 그 방 자리만). MAP_MARK:열:행:종류
+    // 종류 RELIC = 유물 방 (NPC와 이야기하면 서버가 유물 방마다 보냄 → GameRoom.markRoom)
+    // 갈림길 방 표시는 메시지 없이 관찰자가 world.txt를 보고 처음부터 그린다
+    public static final String MAP_MARK = "MAP_MARK:";
+    public static final String MARK_RELIC = "RELIC";
     public static final String CLEAR = "CLEAR";                   // 출구 도착
     // 방 불 켜기 (스위치 발판)
     // 클라이언트(러너) → 서버 : 스위치 발판 위에서 Ctrl

@@ -26,7 +26,7 @@ import maze.common.Protocol;
 public class NoteCalcGimmick extends Gimmick {
 
     private static final String DATA_FILE = "/data/morse.txt";
-    // 쪽지 색 (계산 순서와 같은 순서. 책 "쪽지 계산법" 표의 이름 그대로)
+    // 쪽지 색 (계산 순서와 같은 순서. 책 "다섯 색의 계산" 표의 이름 그대로)
     private static final String[] NOTE_COLORS = { "흰색", "초록", "파랑", "빨강", "노랑" };
     private static final int NOTES = NOTE_COLORS.length;
 

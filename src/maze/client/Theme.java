@@ -72,10 +72,10 @@ public final class Theme {
             if (in != null) {
                 img = ImageIO.read(in);
             } else {
-                System.out.println("이미지를 찾을 수 없습니다: " + path);
+                System.err.println("이미지를 찾을 수 없습니다: " + path);
             }
         } catch (IOException e) {
-            System.out.println("이미지 읽기 오류: " + path);
+            System.err.println("이미지 읽기 오류: " + path);
         }
         cache.put(path, img);
         return img;
@@ -130,21 +130,26 @@ public final class Theme {
 
     // 스크롤 영역을 어두운 색 · 얇은 스크롤바로
     public static void styleScrollPane(JScrollPane pane, Color background) {
+        styleScrollPane(pane, background, PANEL_BORDER, FIELD);
+    }
+
+    // 스크롤바 색을 직접 정할 때 (펼친 책 종이 위: 갈색 막대)
+    public static void styleScrollPane(JScrollPane pane, Color background, Color thumb, Color track) {
         pane.setBorder(BorderFactory.createEmptyBorder());
         pane.getViewport().setBackground(background);
         pane.setBackground(background);
-        styleScrollBar(pane.getVerticalScrollBar());
-        styleScrollBar(pane.getHorizontalScrollBar());
+        styleScrollBar(pane.getVerticalScrollBar(), thumb, track);
+        styleScrollBar(pane.getHorizontalScrollBar(), thumb, track);
     }
 
-    private static void styleScrollBar(JScrollBar bar) {
+    private static void styleScrollBar(JScrollBar bar, Color thumb, Color track) {
         bar.setPreferredSize(new java.awt.Dimension(8, 8));
         bar.setOpaque(false);
         bar.setUI(new BasicScrollBarUI() {
             @Override
             protected void configureScrollBarColors() {
-                thumbColor = PANEL_BORDER;
-                trackColor = FIELD;
+                thumbColor = thumb;
+                trackColor = track;
             }
 
             @Override

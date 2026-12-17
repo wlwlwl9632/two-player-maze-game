@@ -5,9 +5,11 @@ import java.awt.Component;
 import java.awt.Dimension;
 import java.awt.Font;
 import java.awt.FontMetrics;
-import java.awt.Graphics;
 import java.awt.Graphics2D;
-import java.awt.GridLayout;
+import java.awt.Graphics;
+import java.awt.GridBagConstraints;
+import java.awt.GridBagLayout;
+import java.awt.Insets;
 import java.awt.Rectangle;
 import java.awt.RenderingHints;
 import java.awt.image.BufferedImage;
@@ -44,25 +46,36 @@ import maze.common.TableFile;
 //   | 칸 | 칸 |                     표 (이어진 '|' 줄 = 표 하나, 첫 줄은 제목 줄)
 //   @표 /data/파일.txt | 제목 | 제목  데이터 파일을 표로 (서버와 같은 파일)
 //   @동물 /data/animals.txt          색칠된 동물 그림
+//   @가격 · @할인 · @전구 · @전선      그림 쪽 (BookPictures 위쪽 설명)
+//   @왼쪽 / @오른쪽                  이 줄 아래 내용을 왼쪽 쪽 / 오른쪽 쪽에 (없으면 모두 오른쪽, 왼쪽은 문양)
 //   // 주석
 //
 // 쪽 파일은 화면에만 쓰고 네트워크로 보내지 않으므로 ':'를 써도 된다 (그래서 DataFile로 읽지 않음)
 public class BookLoader {
 
-    // 쪽 하나: 제목 + 화면에 보일 내용
+    // 쪽 하나: 제목 + 화면에 보일 내용 (+ 왼쪽 쪽 내용. 없으면 null → 왼쪽은 문양)
     public static class Page {
         public final String title;
         public final JComponent content;
+        public final JComponent left;
 
         Page(String title, JComponent content) {
+            this(title, content, null);
+        }
+
+        Page(String title, JComponent content, JComponent left) {
             this.title = title;
             this.content = content;
+            this.left = left;
         }
     }
 
-    private static final Color PAPER = new Color(0x2B2F45);      // 쪽 바탕 (책 패널보다 조금 밝게)
-    private static final Color LINE = new Color(0x4A5278);       // 표 선
-    private static final Color HEAD = new Color(0x353B5A);       // 표 제목 줄
+    // 표 색: 펼친 책 종이(BookView.PAPER) 위에 놓이는 밝은 표
+    private static final Color CELL = new Color(0xF8EED6);       // 표 칸 바탕
+    private static final Color LINE = new Color(0xB89B6A);       // 표 선
+    private static final Color HEAD = new Color(0xE3CFA2);       // 표 제목 줄
+
+    private static final String PRICE_FILE = "/data/prices.txt";   // 세일 전단지의 원래 값 (줄 긋기)
 
     private String bookTitle = "";
     private final List<Page> pages = new ArrayList<>();
@@ -79,7 +92,7 @@ public class BookLoader {
                 try {
                     readPageFile(pagePath);
                 } catch (IOException e) {
-                    System.out.println("책 쪽 읽기 실패: " + e.getMessage());
+                    System.err.println("책 쪽 읽기 실패: " + e.getMessage());
                     pages.add(new Page("(읽지 못한 쪽)", errorText(e.getMessage())));
                 }
             }
@@ -99,7 +112,9 @@ public class BookLoader {
     // 줄을 차례로 보며 '#'이 나오면 새 쪽, 나머지는 지금 쪽에 블록(글 · 표 · 그림)으로 붙인다
     private void readPageFile(String path) throws IOException {
         String title = null;         // 지금 만드는 쪽의 제목 (null = 아직 '#' 전)
-        PagePanel body = null;
+        PagePanel right = null;      // 오른쪽 쪽 내용
+        PagePanel left = null;       // 왼쪽 쪽 내용 (@왼쪽이 나와야 생김)
+        PagePanel body = null;       // 지금 내용을 붙이는 쪽 (right 또는 left)
         StringBuilder text = new StringBuilder();   // 모으는 중인 본문 글
         List<String[]> table = new ArrayList<>();   // 모으는 중인 '|' 표
 
@@ -110,10 +125,12 @@ public class BookLoader {
             if (line.startsWith("#")) {
                 if (body != null) {
                     flush(body, text, table);
-                    pages.add(new Page(title, body));
+                    pages.add(new Page(title, right, left));
                 }
                 title = line.substring(1).strip();
-                body = new PagePanel();
+                right = new PagePanel();
+                left = null;
+                body = right;
                 continue;
             }
             if (body == null) {
@@ -123,6 +140,18 @@ public class BookLoader {
                 throw new IOException("첫 내용 줄 앞에 '# 제목' 줄이 있어야 합니다: " + path);
             }
 
+            if (line.equals("@왼쪽") || line.equals("@오른쪽")) {
+                flush(body, text, table);
+                if (line.equals("@왼쪽")) {
+                    if (left == null) {
+                        left = new PagePanel();
+                    }
+                    body = left;
+                } else {
+                    body = right;
+                }
+                continue;
+            }
             if (line.startsWith("|")) {
                 flushText(body, text);
                 table.add(splitRow(line));
@@ -138,7 +167,7 @@ public class BookLoader {
             throw new IOException("쪽이 하나도 없습니다 ('# 제목' 줄 필요): " + path);
         }
         flush(body, text, table);
-        pages.add(new Page(title, body));
+        pages.add(new Page(title, right, left));
     }
 
     // "| a | b |" → {"a", "b"} (앞뒤 '|'는 있어도 없어도 됨)
@@ -175,9 +204,23 @@ public class BookLoader {
             if (kind.equals("동물")) {
                 return new AnimalPicture(TableFile.load(dataPath, 3));
             }
+            String option = words.length > 2 ? words[2] : null;   // 범위 "1-6" 또는 전구 모양
+            if (kind.equals("가격")) {
+                return new BookPictures.PriceFlyer(BookPictures.range(TableFile.load(dataPath, 2), option));
+            }
+            if (kind.equals("할인")) {
+                return new BookPictures.SaleFlyer(BookPictures.range(TableFile.load(dataPath, 2), option),
+                        TableFile.load(PRICE_FILE, 2));
+            }
+            if (kind.equals("전구")) {
+                return new BookPictures.BulbPicture(dataPath);           // "@전구 네모" → 두 번째 낱말이 모양
+            }
+            if (kind.equals("전선")) {
+                return new BookPictures.WirePicture(TableFile.load(dataPath, 2), option == null ? "원" : option);
+            }
             throw new IOException("모르는 명령입니다: " + line);
         } catch (IOException e) {
-            System.out.println("책 데이터 읽기 실패: " + e.getMessage());
+            System.err.println("책 데이터 읽기 실패: " + e.getMessage());
             return errorText(e.getMessage());
         }
     }
@@ -191,7 +234,7 @@ public class BookLoader {
         String s = text.toString().strip();   // 블록 앞뒤 빈 줄은 지움 (가운데 빈 줄은 남김)
         text.setLength(0);
         if (!s.isEmpty()) {
-            JTextArea area = Theme.makeText(s, Theme.TEXT, 13);
+            JTextArea area = Theme.makeText(s, BookView.INK, 13);
             body.addBlock(area);
         }
     }
@@ -225,22 +268,41 @@ public class BookLoader {
     // ---------------- 화면 부품 ----------------
 
     // 표: 첫 행은 제목 줄. 칸 사이 1px 틈으로 선을 그린다 (바탕색 = 선 색)
+    // 칸 너비는 그 칸에서 가장 긴 글자에 맞춘다 (똑같이 나누면 펼친 책 한 쪽이 좁아서 긴 칸이 "…"로 잘림)
     private static JComponent makeTable(List<String[]> rows) {
         int columns = rows.get(0).length;
-        JPanel grid = new JPanel(new GridLayout(0, columns, 1, 1));
-        grid.setBackground(LINE);
-        grid.setBorder(BorderFactory.createLineBorder(LINE));
+        JLabel[][] labels = new JLabel[rows.size()][columns];
+        int[] widths = new int[columns];
         for (int r = 0; r < rows.size(); r++) {
             String[] row = rows.get(r);
             for (int c = 0; c < columns; c++) {
                 String cell = c < row.length ? row[c] : "";   // 칸이 모자란 줄은 빈칸
                 JLabel label = new JLabel(cell, SwingConstants.CENTER);
                 label.setOpaque(true);
-                label.setBackground(r == 0 ? HEAD : PAPER);
-                label.setForeground(r == 0 ? Theme.GOLD : Theme.TEXT);
-                label.setFont(Theme.font(r == 0 ? Font.BOLD : Font.PLAIN, 13));
-                label.setBorder(BorderFactory.createEmptyBorder(4, 6, 4, 6));
-                grid.add(label);
+                label.setBackground(r == 0 ? HEAD : CELL);
+                label.setForeground(r == 0 ? BookView.INK_TITLE : BookView.INK);
+                label.setFont(Theme.font(r == 0 ? Font.BOLD : Font.PLAIN, 12));
+                label.setBorder(BorderFactory.createEmptyBorder(4, 3, 4, 3));
+                labels[r][c] = label;
+                widths[c] = Math.max(widths[c], label.getPreferredSize().width);
+            }
+        }
+        JPanel grid = new JPanel(new GridBagLayout());
+        grid.setBackground(LINE);
+        grid.setBorder(BorderFactory.createMatteBorder(1, 1, 0, 0, LINE));
+        GridBagConstraints gc = new GridBagConstraints();
+        gc.fill = GridBagConstraints.BOTH;
+        gc.insets = new Insets(0, 0, 1, 1);    // 오른쪽 · 아래 1px = 선
+        for (int r = 0; r < rows.size(); r++) {
+            for (int c = 0; c < columns; c++) {
+                gc.gridx = c;
+                gc.gridy = r;
+                gc.weightx = widths[c];        // 남는 너비도 글자 길이 비율로 나눔
+                JLabel label = labels[r][c];
+                Dimension pref = label.getPreferredSize();
+                label.setPreferredSize(new Dimension(widths[c], pref.height));
+                label.setMinimumSize(new Dimension(widths[c], pref.height));
+                grid.add(label, gc);
             }
         }
         // BoxLayout 안에서 표가 세로로 늘어나지 않게
@@ -249,7 +311,7 @@ public class BookLoader {
     }
 
     private static JComponent errorText(String message) {
-        return Theme.makeText("이 부분을 읽지 못했습니다.\n" + message, new Color(0xFF7A7A), 12);
+        return Theme.makeText("이 부분을 읽지 못했습니다.\n" + message, new Color(0xB03A2E), 12);
     }
 
     // 색 이름 → 실제 색 (책 그림용. 러너 바닥 색과 같은 이름을 쓴다)
@@ -275,7 +337,7 @@ public class BookLoader {
         PagePanel() {
             setLayout(new BoxLayout(this, BoxLayout.Y_AXIS));
             setOpaque(false);
-            setBorder(BorderFactory.createEmptyBorder(4, 4, 4, 4));
+            setBorder(BorderFactory.createEmptyBorder(2, 2, 2, 2));
         }
 
         void addBlock(JComponent block) {
@@ -319,9 +381,11 @@ public class BookLoader {
 
         private static final long serialVersionUID = 1L;
 
-        private static final int COLS = 5;
-        private static final int CELL_W = 84;
-        private static final int CELL_H = 96;
+        // 펼친 책 오른쪽 쪽 너비(약 175px)에 맞춰 3칸씩 (10마리 = 4줄)
+        private static final int COLS = 3;
+        private static final int CELL_W = 56;
+        private static final int CELL_H = 78;
+        private static final int PIC = 48;      // 그림 크기
         private static final Color BACK = new Color(0x8C8F9C);   // 검정 · 흰색 동물이 모두 잘 보이는 중간 회색
 
         private final List<String[]> animals;          // {동물, 색, 그림이름}
@@ -365,9 +429,9 @@ public class BookLoader {
                 int x = (i % COLS) * CELL_W;
                 int y = (i / COLS) * CELL_H;
                 Color color = colorOf(animals.get(i)[1]);
-                int pic = 60;
+                int pic = PIC;
                 int px = x + (CELL_W - pic) / 2;
-                int py = y + 8;
+                int py = y + 6;
 
                 if (tinted.get(i) != null) {
                     g.drawImage(tinted.get(i), px, py, pic, pic, null);
@@ -382,7 +446,7 @@ public class BookLoader {
                 // 이름 (색 이름은 쓰지 않음 → 그림 색을 보고 알아내기)
                 String name = animals.get(i)[0];
                 g.setColor(new Color(0x1E1E28));
-                g.drawString(name, x + (CELL_W - fm.stringWidth(name)) / 2, py + pic + 18);
+                g.drawString(name, x + (CELL_W - fm.stringWidth(name)) / 2, py + pic + 16);
             }
         }
     }

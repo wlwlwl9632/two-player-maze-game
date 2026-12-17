@@ -263,7 +263,6 @@ public class ClientView extends JFrame {
         // 플레이어 번호 수신
         if (msg.startsWith(Protocol.PLAYER)) {
             playerNumber = Integer.parseInt(msg.substring(Protocol.PLAYER.length()));
-            System.out.println("내 번호: Player" + playerNumber);
         }
         // 두 플레이어의 역할 상태 수신
         else if (msg.startsWith(Protocol.ROLE_STATE)) {
@@ -276,8 +275,6 @@ public class ClientView extends JFrame {
                 if (!getMyRole().equals(Protocol.NONE)) {
                     selectionPending = false;
                 }
-                System.out.println("Player1: " + player1Role);
-                System.out.println("Player2: " + player2Role);
                 // 양쪽 화면 갱신
                 updateRoleScreen();
             }
@@ -286,7 +283,6 @@ public class ClientView extends JFrame {
         // 역할 선택 거부
         else if (msg.startsWith(Protocol.ROLE_REJECTED)) {
             selectionPending = false;
-            System.out.println("역할 선택 거부: " + msg);
 
             // 최신 서버 상태에 맞춰 화면 갱신
             updateRoleScreen();
@@ -432,16 +428,46 @@ public class ClientView extends JFrame {
             }
         }
 
-        // 게임 오버 → 잠시 뒤 GAME_RESET
+        // 핸드폰 지도 방 표시 (MAP_MARK:열:행:종류, 관찰자만 받음). 게임 화면 전이면 기억해 두었다가 반영
+        else if (msg.startsWith(Protocol.MAP_MARK)) {
+            String[] d = msg.substring(Protocol.MAP_MARK.length()).split(":");
+            if (d.length == 3) {
+                try {
+                    int mx = Integer.parseInt(d[0]);
+                    int my = Integer.parseInt(d[1]);
+                    if (observerScreen != null) {
+                        observerScreen.onMapMark(mx, my, d[2]);
+                    } else if (Protocol.MARK_RELIC.equals(d[2])) {
+                        pendingMarks.add(new int[] { mx, my });
+                    }
+                } catch (NumberFormatException e) {
+                    // 잘못된 메시지는 무시
+                }
+            }
+        }
+
+        // 게임 오버 → 잠시 뒤 RESPAWN (시작 방에서 다시. 가 본 방 · 푼 기믹은 그대로)
         else if (msg.equals(Protocol.GAME_OVER)) {
             chatPanel.appendSystem("체력이 모두 떨어졌습니다. 잠시 후 러너가 처음 시작 자리로 돌아갑니다.");
             if (view() != null) {
                 view().onGameOver();
             }
         }
-        // 러너만 시작 자리로 (소지품 · 열린 문 · 단서 등은 그대로. 뒤이어 HP · ROOM · POS가 온다)
-        else if (msg.equals(Protocol.RESPAWN)) {
-            chatPanel.appendSystem("러너가 처음 시작 자리로 돌아왔습니다.");
+        else if (msg.startsWith(Protocol.RESPAWN)) {
+            chatPanel.appendSystem("시작 방에서 다시 시작합니다. 가 본 방과 푼 기믹은 그대로입니다.");
+            // 죽은 방(못 푼 기믹)의 칸만 원래대로 (서버도 같은 때 되돌림). 다시 들어가면 그 기믹은 처음부터
+            String[] room = msg.substring(Protocol.RESPAWN.length()).split(":");
+            World w = getWorld();
+            if (w != null && room.length == 2) {
+                try {
+                    MazeMap dead = w.getRoom(Integer.parseInt(room[0]), Integer.parseInt(room[1]));
+                    if (dead != null) {
+                        dead.restoreTiles();
+                    }
+                } catch (NumberFormatException e) {
+                    // 잘못된 메시지는 무시
+                }
+            }
             if (view() != null) {
                 view().onRespawn();
             }
@@ -636,9 +662,9 @@ public class ClientView extends JFrame {
             JOptionPane.showMessageDialog(this, "상대 플레이어와 연결이 끊어졌습니다.");
         }
 
-        // 기타 메시지
+        // 처리하지 않는 메시지 (프로토콜이 어긋났을 때 알아보도록 콘솔에 남김)
         else {
-            System.out.println("서버 메시지: " + msg);
+            System.err.println("처리하지 않는 서버 메시지: " + msg);
         }
     }
 
@@ -832,9 +858,6 @@ public class ClientView extends JFrame {
         currentScreen = GAME_SCREEN;
         observerButton.setVisible(false);
         runnerButton.setVisible(false);
-        System.out.println("게임 시작!");
-        System.out.println("내 번호: Player" + playerNumber);
-        System.out.println("내 역할: " + getMyRole());
 
         // 역할에 맞는 게임 화면으로 교체
         if (getMyRole().equals(Protocol.RUNNER)) {
@@ -919,6 +942,9 @@ public class ClientView extends JFrame {
     private String itemsState = "";
 
     // 전체 지도 (처음 부를 때 읽음). 화면 스레드와 이미지 미리 읽기 스레드가 함께 부르므로 synchronized
+    // 관찰자 게임 화면이 만들어지기 전에 받은 유물 방 표시 ({열, 행})
+    private final java.util.List<int[]> pendingMarks = new java.util.ArrayList<>();
+
     private synchronized World getWorld() {
         if (world == null) {
             try {
@@ -950,10 +976,16 @@ public class ClientView extends JFrame {
         pack();
         setLocationRelativeTo(null);
 
-        // 게임 화면이 만들어지기 전에 받은 방 · 체력 반영
+        // 핸드폰 지도: 갈림길 방 자리는 처음부터 보임 (가는 길은 안 보임)
+        observerScreen.markSpecialRooms(getWorld());
+        // 게임 화면이 만들어지기 전에 받은 방 · 체력 · 방 표시 반영
         if (roomX >= 0) {
             observerScreen.onRoom(roomX, roomY);
         }
+        for (int[] m : pendingMarks) {
+            observerScreen.onMapMark(m[0], m[1], Protocol.MARK_RELIC);
+        }
+        pendingMarks.clear();
         observerScreen.onHp(runnerHp);
         observerScreen.onWanted(wantedNumber);
         // 게임이 기계 방에서 시작하면 (테스트용 시작 방) 바로 미로 화면으로

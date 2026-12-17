@@ -94,7 +94,7 @@ public class World {
             try {
                 map = MazeMap.load(file);
             } catch (IOException e) {
-                System.out.println("방 파일을 읽을 수 없습니다: " + file + " (" + e.getMessage() + ")");
+                System.err.println("방 파일을 읽을 수 없습니다: " + file + " (" + e.getMessage() + ")");
                 return null;
             }
             loaded.put(key, map);

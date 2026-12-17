@@ -81,6 +81,10 @@ public class GameRoom {
     // ---- 기믹 ----
     // 방마다의 기믹 ("열,행" → 기믹). 처음 들어갈 때 만들고, 게임을 다시 시작하면 비운다
     private final Map<String, Gimmick> gimmicks = new HashMap<>();
+    // 관찰자 핸드폰에 표시한 방 ("열,행,종류"). 다시 시작(respawn)해도 그대로, 처음부터(resetMaze)면 지움
+    private final java.util.Set<String> mapMarks = new java.util.LinkedHashSet<>();
+    // 게임 오버 때 러너가 있던 방 중 아직 못 푼 기믹 방 ("열,행", 없으면 null) → respawn이 그 기믹만 처음 상태로
+    private String retryRoom = null;
     // 지금 방의 기믹 (기믹이 없는 방이면 null)
     private Gimmick gimmick;
     // 러너가 지금 방에 들어온 칸과 방향 (기믹 실패 후 입구로 돌려보낼 때)
@@ -206,37 +210,9 @@ public class GameRoom {
         if (world == null || playerLeft) {
             return;
         }
-        roomX = world.getStartRoomX();
-        roomY = world.getStartRoomY();
-        map = world.getStartRoom();
-        runnerX = map.getStartX();
-        runnerY = map.getStartY();
-        // 테스트용: 서버를 java -Dmaze.start=열,행 ... 으로 켜면 그 방에서 시작 (평소에는 쓰지 않음)
-        int[] test = testStartRoom();
-        if (test != null) {
-            roomX = test[0];
-            roomY = test[1];
-            map = world.getRoom(roomX, roomY);
-            int[] entry = entryCell(map);
-            runnerX = entry[0];
-            runnerY = entry[1];
-            // 테스트용: -Dmaze.cell=x,y 를 함께 주면 방 안 그 칸에서 시작 (걸을 수 있는 칸일 때만)
-            String cell = System.getProperty("maze.cell");
-            if (cell != null) {
-                try {
-                    String[] p = cell.split(",");
-                    int cx = Integer.parseInt(p[0].trim());
-                    int cy = Integer.parseInt(p[1].trim());
-                    if (map.isWalkable(cx, cy)) {
-                        runnerX = cx;
-                        runnerY = cy;
-                    }
-                } catch (RuntimeException ignored) {
-                }
-            }
-            server.AppendText("[테스트] 방 (" + roomX + "," + roomY + ")에서 시작");
-        }
-        runnerDir = Protocol.UP;
+        retryRoom = null;
+        mapMarks.clear();
+        moveToStart(true);
         hp = Protocol.MAX_HP;
         lastHitTime = 0;
         playing = true;
@@ -278,19 +254,99 @@ public class GameRoom {
         enterGimmick();
     }
 
-    // 체력 0 뒤: 러너만 시작 방 · 시작 칸으로, 체력은 가득. 소지품 · 연 문 · 탐색 기록 · 푼 기믹 등은 그대로
-    private synchronized void respawnRunner() {
+    // 목숨을 다 쓴 뒤 다시 시작: **러너만 시작 방 시작 칸으로** 옮기고 체력을 채운다
+    // 가 본 방 · 밝힌 칸 · 푼 기믹 · 열쇠 · 열린 문 · 하트 · (나중에) 유물은 모두 그대로
+    // 단 죽은 방의 기믹(아직 못 푼 것)만 처음 상태로: 기믹 객체를 버리고 그 방 칸도 원래대로
+    // → 그 방에 다시 들어가면 처음 온 것처럼 새로 시작 (클라이언트도 RESPAWN:열:행을 받고 그 방 칸을 되돌림)
+    private synchronized void respawn() {
         if (world == null || playerLeft) {
             return;
         }
+        String restored = "";
+        if (retryRoom != null) {
+            String[] p = retryRoom.split(",");
+            int rx = Integer.parseInt(p[0]);
+            int ry = Integer.parseInt(p[1]);
+            gimmicks.remove(retryRoom);
+            MazeMap dead = world.getRoom(rx, ry);
+            if (dead != null) {
+                dead.restoreTiles();
+            }
+            restored = rx + ":" + ry;
+            retryRoom = null;
+        }
+        broadcast(Protocol.RESPAWN + restored);
+        moveToStart(false);     // 시험용 시작 방(-Dmaze.start)이 있어도 진짜 시작 방으로
         hp = Protocol.MAX_HP;
         lastHitTime = 0;
-        holdUntil = 0;
+        holdUntil = 0;     // 길 찾기 방 멈춤 풂
         playing = true;
-        broadcast(Protocol.RESPAWN);
+        explored = exploredFor(roomX, roomY);
+        server.AppendText("러너가 시작 방 (" + roomX + "," + roomY + ")에서 다시 시작 (가 본 방 · 푼 기믹은 그대로)");
+
+        // 방을 옮길 때와 같은 순서: ROOM → 불 → 방 물건 → 함정 → 바뀐 칸 → 밝힌 칸 → POS → HP → 기믹
+        broadcast(Protocol.ROOM + roomX + ":" + roomY);
+        if (litRooms.contains(roomX + "," + roomY)) {
+            broadcast(Protocol.LIT + "0");
+        }
+        sendRoomObjects();
+        startTrap();
+        resendTiles();
+        resendExplored();
+        revealAround(runnerX, runnerY);
+        broadcast(Protocol.POS + runnerX + ":" + runnerY + ":" + runnerDir);
         broadcast(Protocol.HP + hp);
-        MazeMap start = world.getStartRoom();
-        moveRunnerTo(world.getStartRoomX(), world.getStartRoomY(), start, start.getStartX(), start.getStartY(), Protocol.UP);
+        enterGimmick();
+    }
+
+    // 관찰자 핸드폰 지도에 방 하나를 표시 (가는 길은 안 보이고 그 방 자리만)
+    // 예) NPC와 이야기하면 유물 방마다: markRoom(9, 5, Protocol.MARK_RELIC)
+    // 같은 표시는 한 번만 보낸다. 목숨을 다 써서 다시 시작해도 표시는 남는다
+    synchronized void markRoom(int x, int y, String kind) {
+        if (!mapMarks.add(x + "," + y + "," + kind)) {
+            return;
+        }
+        UserService observer = getObserver();
+        if (observer != null) {
+            observer.WriteOne(Protocol.MAP_MARK + x + ":" + y + ":" + kind);
+        }
+        server.AppendText("관찰자 핸드폰에 표시: 방 (" + x + "," + y + ") " + kind);
+    }
+
+    // 러너를 시작 방 시작 칸으로 (방 · 위치 · 방향만 바꿈. 보내는 것은 부른 쪽에서)
+    // useTestRoom: 게임을 처음 시작할 때만 시험용 시작 방(-Dmaze.start)을 쓴다
+    private void moveToStart(boolean useTestRoom) {
+        roomX = world.getStartRoomX();
+        roomY = world.getStartRoomY();
+        map = world.getStartRoom();
+        runnerX = map.getStartX();
+        runnerY = map.getStartY();
+        // 테스트용: 서버를 java -Dmaze.start=열,행 ... 으로 켜면 그 방에서 시작 (평소에는 쓰지 않음)
+        int[] test = useTestRoom ? testStartRoom() : null;
+        if (test != null) {
+            roomX = test[0];
+            roomY = test[1];
+            map = world.getRoom(roomX, roomY);
+            int[] entry = entryCell(map);
+            runnerX = entry[0];
+            runnerY = entry[1];
+            // 테스트용: -Dmaze.cell=x,y 를 함께 주면 방 안 그 칸에서 시작 (걸을 수 있는 칸일 때만)
+            String cell = System.getProperty("maze.cell");
+            if (cell != null) {
+                try {
+                    String[] p = cell.split(",");
+                    int cx = Integer.parseInt(p[0].trim());
+                    int cy = Integer.parseInt(p[1].trim());
+                    if (map.isWalkable(cx, cy)) {
+                        runnerX = cx;
+                        runnerY = cy;
+                    }
+                } catch (RuntimeException ignored) {
+                }
+            }
+            server.AppendText("[테스트] 방 (" + roomX + "," + roomY + ")에서 시작");
+        }
+        runnerDir = Protocol.UP;
     }
 
     // 러너 이동 요청 처리
@@ -1761,17 +1817,13 @@ public class GameRoom {
         damage(log);   // 체력 -1, 0이면 게임 오버 (기믹 실패와 같은 처리)
     }
 
-    // 체력 0: 게임 오버를 알리고 잠시 뒤 러너만 처음 시작 자리로 (나머지는 모두 그대로)
+    // 체력 0: 게임 오버를 알리고 잠시 뒤 시작 방에서 다시 (respawn: 러너 위치만 처음으로, 나머지는 그대로)
     private void gameOver() {
+        // 죽은 방에 아직 못 푼 기믹이 있으면 기억 → respawn이 그 기믹만 처음 상태로
+        retryRoom = (gimmick != null && !gimmick.isCleared()) ? roomX + "," + roomY : null;
         leaveGimmick();     // 기믹 타이머 등 멈춤
-        // 죽은 방의 기믹은 아직 못 풀었으면 다음에 들어올 때 처음부터 (푼 기믹은 그대로 둔다)
-        String diedIn = roomX + "," + roomY;
-        Gimmick g = gimmicks.get(diedIn);
-        if (g != null && !g.isCleared()) {
-            gimmicks.remove(diedIn);
-        }
         playing = false;
-        server.AppendText("게임 오버! 잠시 후 러너가 시작 자리로 돌아갑니다.");
+        server.AppendText("게임 오버! 잠시 후 시작 방에서 다시 시작합니다.");
         broadcast(Protocol.GAME_OVER);
         resetTimer.schedule(new TimerTask() {
             @Override
@@ -1781,7 +1833,7 @@ public class GameRoom {
                     if (playerLeft) {
                         return;
                     }
-                    respawnRunner();
+                    respawn();
                 }
             }
         }, Protocol.RESET_DELAY_MS);
