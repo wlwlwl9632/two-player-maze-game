@@ -8,7 +8,7 @@
 //  e  레이저 발사기 (지나갈 수 없음. laser_colors 순서)     n  레이저 번호판 (지나갈 수 없음. laser_numbers 순서)
 //  k  열쇠 장치 (지나갈 수 없음. 레이저를 다 맞추면 laser_key_at 칸에 item= 물건이 나옴)
 //  Z  유물문 (맞은편 방의 유물문과 한 쌍. 어느 쪽에서 Ctrl로 열어도 둘 다 열림)
-door_need=key_relic
+door_need=key_relic|key_relic2|key_relic3
 door_style=relic
 laser_colors=red,blue,yellow,orange,green
 laser_numbers=1,3,4,7,9

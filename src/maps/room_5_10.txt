@@ -21,7 +21,9 @@
 //   arrow_step    : 화살이 한 칸 가는 시간(ms)
 //   arrow_aim     : 러너를 노려서 쏠 확률(%)
 //   arrow_lead    : 러너가 걷는 중이면 가는 방향으로 몇 칸 앞을 노릴지 (그냥 달려서 지나가면 맞도록)
+//   trap_stop_on_open : 1이면 기계에 열쇠를 넣어 통로를 열 때 화살이 멈추고 방패 블록도 모두 내려간 채로 멈춘다
 gimmick=arrows
+trap_stop_on_open=1
 shield_period=1600
 shield_phase=-036147250361-
 arrow_every=300

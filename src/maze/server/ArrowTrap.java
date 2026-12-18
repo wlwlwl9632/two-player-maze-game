@@ -204,10 +204,13 @@ public class ArrowTrap {
         return String.valueOf(togglePhase);
     }
 
-    // 함정을 멈춘다 (번호를 맞힘): 날아가던 것도 모두 사라진다
+    // 함정을 멈춘다 (번호를 맞힘 · 기계에 열쇠): 날아가던 것도 모두 사라지고, 방패 블록은 모두 내려간 채로 멈춘다
     public void stop() {
         stopped = true;
         arrows.clear();
+        for (int[] c : shieldCells) {
+            up[c[1]][c[0]] = false;
+        }
     }
 
     public boolean isStopped() {

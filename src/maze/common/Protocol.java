@@ -31,6 +31,7 @@ public class Protocol {
     // 클라이언트(러너) → 서버
     public static final String MOVE = "MOVE:";                    // MOVE:방향
     // 서버 → 클라이언트 (둘 다)
+    public static final String VIEW_DONE = "VIEW_DONE:";          // VIEW_DONE:0|1 (ROOM 바로 앞. 1 = 관찰자도 미로 화면을 보는 방인데 이미 풀어서 책상 화면 그대로)
     public static final String ROOM = "ROOM:";                    // ROOM:열:행 (전체 지도에서 러너가 있는 방. POS보다 먼저 옴)
     public static final String POS = "POS:";                      // POS:x:y:방향 (러너 위치와 바라보는 방향)
     public static final String HP = "HP:";                        // HP:남은체력
@@ -44,6 +45,7 @@ public class Protocol {
     // 갈림길 방 표시는 메시지 없이 관찰자가 world.txt를 보고 처음부터 그린다
     public static final String MAP_MARK = "MAP_MARK:";
     public static final String MARK_RELIC = "RELIC";
+    public static final String MARK_VISITED = "VISITED";   // 테스트용 (-Dmaze.visited): 가 본 방으로 표시
     public static final String CLEAR = "CLEAR";                   // 출구 도착
     // 방 불 켜기 (스위치 발판)
     // 클라이언트(러너) → 서버 : 스위치 발판 위에서 Ctrl
@@ -194,7 +196,7 @@ public class Protocol {
     public static final String ARROW = "ARROW";                   // BUMP:ARROW 화살 · 파이어볼에 맞음
     public static final String WRONG = "WRONG";                   // BUMP:WRONG 번호를 틀림
 
-    public static final int MAX_HP = 3;                           // 러너 최대 체력
+    public static final int MAX_HP = 5;                           // 러너 최대 체력
     public static final String FIRST_MAP = "/maps/map1.txt";      // 시작 맵
     public static final long RESET_DELAY_MS = 3000;               // 게임 오버 후 다시 시작까지
     public static final long HIT_COOLDOWN_MS = 1000;              // 장애물에 부딪힌 뒤 무적 시간
