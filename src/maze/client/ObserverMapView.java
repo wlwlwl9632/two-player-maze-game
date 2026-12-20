@@ -113,6 +113,9 @@ public class ObserverMapView extends JPanel {
         if (Protocol.MARK_RELIC.equals(kind)) {
             relic[roomY][roomX] = true;
         }
+        if (Protocol.MARK_VISITED.equals(kind)) {
+            visited[roomY][roomX] = true;
+        }
         repaint();
     }
 

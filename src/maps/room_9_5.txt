@@ -5,7 +5,7 @@
 //  Y  주울 물건 (item=이름. 밟고 Ctrl → 소지품, 바닥으로 바뀜)
 //  Z  유물문 (맞은편 방의 유물문과 한 쌍. 어느 쪽에서 Ctrl로 열어도 둘 다 열림)
 item=relic_1
-door_need=relic_mystic
+door_need=key_relic|key_relic2|key_relic3
 door_style=relic
 ##########
 #W.......#

@@ -306,6 +306,9 @@ public class ClientView extends JFrame {
         }
 
         // 러너가 다른 방으로 옮김 (ROOM:열:행). 뒤이어 POS가 온다
+        else if (msg.startsWith(Protocol.VIEW_DONE)) {
+            roomViewDone = msg.endsWith("1");
+        }
         else if (msg.startsWith(Protocol.ROOM)) {
             String[] data = msg.split(":");
             if (data.length == 3) {
@@ -581,6 +584,10 @@ public class ClientView extends JFrame {
             if (view() != null) {
                 view().onItems(itemsState, true);
             }
+            // 두루마리는 관찰자 책상에 놓인다 (러너에게는 그림이 안 보임)
+            if (observerScreen != null) {
+                observerScreen.onItems(itemsState);
+            }
         }
 
         // 지금 방 포탈이 켜졌는지 (PORTAL:0|1)
@@ -640,9 +647,12 @@ public class ClientView extends JFrame {
         else if (msg.startsWith(Protocol.ASSIST_READY)) {
             if (observerScreen != null) {
                 observerScreen.onAssistReady();
+            } else {
+                pendingAssist = true;   // 게임 화면이 생기기 전에 받음 → 화면을 만들 때 반영
             }
         }
         else if (msg.equals(Protocol.ASSIST_END)) {
+            pendingAssist = false;
             if (observerScreen != null) {
                 observerScreen.onAssistEnd();
             }
@@ -885,15 +895,19 @@ public class ClientView extends JFrame {
     }
 
     // 관찰자: 러너가 기계 방(gimmick=guard)에 들어가면 러너와 같은 미로 화면으로 바꾸고, 나오면 책상으로 되돌림
+    private boolean roomViewDone = false;   // VIEW_DONE: 지금 방은 이미 풀어서 관찰자 미로 화면이 필요 없음
+    private boolean pendingAssist = false;  // 관찰자 게임 화면 전에 받은 ASSIST_READY
+
     private void updateObserverRoomView(MazeMap room) {
         if (observerScreen == null || room == null) {
             return;
         }
         // 관찰자도 러너와 같은 화면을 보는 방: 기계 방(guard), 파이어볼 방(fireball)
         String gimmick = room.getProp("gimmick", "");
-        boolean guardRoom = gimmick.equals("guard") || gimmick.equals("fireball")
+        boolean guardRoom = (gimmick.equals("guard") || gimmick.equals("fireball")
                 || room.getIntProp("safe_path", 0) == 1     // 길 찾기 방: 관찰자 화면에만 숨은 길이 보임
-                || room.getIntProp("paint", 0) == 1;        // 바닥 글씨 방: 관찰자 화면에만 정답 글씨가 보임
+                || room.getIntProp("paint", 0) == 1)        // 바닥 글씨 방: 관찰자 화면에만 정답 글씨가 보임
+                && !roomViewDone;                            // 이미 푼 방은 다시 들어와도 책상 화면 그대로
         if (guardRoom && observerRoomView == null) {
             chatBounds = chatPanel.getBounds();
             observerScreen.remove(chatPanel);
@@ -967,14 +981,33 @@ public class ClientView extends JFrame {
         return (room != null) ? room : w.getStartRoom();
     }
 
+    // 창 크기를 게임 화면(784x620)에 맞춘다
+    // pack()만으로는 가끔 로그인 화면 크기(767x511) 그대로 남아 아래 채팅 · 단서와 오른쪽 체력이 잘렸다
+    // → pack 뒤에 화면 크기 + 창 테두리로 한 번 더 맞추고, 창이 다 그려진 뒤에도 다시 맞춘다
+    private void fitToScreen() {
+        pack();
+        setLocationRelativeTo(null);
+        Runnable fit = () -> {
+            java.awt.Insets in = getInsets();
+            Dimension want = getContentPane().getPreferredSize();
+            int w = want.width + in.left + in.right;
+            int h = want.height + in.top + in.bottom;
+            if (getWidth() != w || getHeight() != h) {
+                setSize(w, h);
+                validate();
+            }
+        };
+        fit.run();
+        SwingUtilities.invokeLater(fit);
+    }
+
     // 관찰자 게임 화면 (지도 + 러너 체력 + 해석의 책 + 채팅)
     private void showObserverScreen() {
         // 채팅창을 역할 선택 화면에서 떼어 게임 화면으로 옮김
         layeredPane.remove(chatPanel);
         observerScreen = new ObserverGameScreen(chatPanel, network);
         setContentPane(observerScreen);
-        pack();
-        setLocationRelativeTo(null);
+        fitToScreen();
 
         // 핸드폰 지도: 갈림길 방 자리는 처음부터 보임 (가는 길은 안 보임)
         observerScreen.markSpecialRooms(getWorld());
@@ -986,8 +1019,13 @@ public class ClientView extends JFrame {
             observerScreen.onMapMark(m[0], m[1], Protocol.MARK_RELIC);
         }
         pendingMarks.clear();
+        if (pendingAssist) {
+            observerScreen.onAssistReady();
+            pendingAssist = false;
+        }
         observerScreen.onHp(runnerHp);
         observerScreen.onWanted(wantedNumber);
+        observerScreen.onItems(itemsState);
         // 게임이 기계 방에서 시작하면 (테스트용 시작 방) 바로 미로 화면으로
         if (roomX >= 0) {
             updateObserverRoomView(currentRoom());
@@ -1013,8 +1051,7 @@ public class ClientView extends JFrame {
         layeredPane.remove(chatPanel);
         runnerScreen = new RunnerGameScreen(network, map, chatPanel);
         setContentPane(runnerScreen);
-        pack();
-        setLocationRelativeTo(null);
+        fitToScreen();
 
         // 게임 화면이 만들어지기 전에 받은 위치 · 체력 반영
         if (runnerX >= 0) {

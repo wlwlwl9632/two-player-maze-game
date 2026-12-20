@@ -271,6 +271,40 @@ public class ObserverGameScreen extends JPanel {
         poster.setWanted(0);
     }
 
+    // ---------------- 낡은 두루마리 (러너가 주우면 관찰자 책상에 놓임) ----------------
+    private DeskItem scrollItem;
+
+    // 러너 소지품 (ITEMS:a,b,…). 두루마리를 처음 가지면 책상 왼쪽 위에 놓고 바로 펼친다
+    public void onItems(String list) {
+        boolean has = java.util.Arrays.asList(list.split(",")).contains("scroll");
+        if (!has || scrollItem != null) {
+            return;
+        }
+        scrollItem = new DeskItem("낡은 두루마리", new Rectangle(40, 60, 96, 96), new Color(0xC9B27C),
+                "/images/tiles/scroll_item.png", new ScrollPicture());
+        desk.addItem(scrollItem);
+        desk.open(scrollItem);
+    }
+
+    // 두루마리 그림 (펼친 창 크기에 맞춰 비율대로)
+    private static class ScrollPicture extends javax.swing.JComponent {
+        private static final long serialVersionUID = 1L;
+        private final java.awt.image.BufferedImage img = Theme.loadImage("/images/clue/scroll_scale_puzzle.png");
+
+        @Override
+        protected void paintComponent(java.awt.Graphics g) {
+            if (img == null) {
+                return;
+            }
+            java.awt.Graphics2D g2 = (java.awt.Graphics2D) g;
+            g2.setRenderingHint(java.awt.RenderingHints.KEY_INTERPOLATION, java.awt.RenderingHints.VALUE_INTERPOLATION_BILINEAR);
+            double s = Math.min((getWidth() - 8) / (double) img.getWidth(), (getHeight() - 8) / (double) img.getHeight());
+            int w = (int) (img.getWidth() * s);
+            int h = (int) (img.getHeight() * s);
+            g2.drawImage(img, (getWidth() - w) / 2, (getHeight() - h) / 2, w, h, null);
+        }
+    }
+
     // 현상수배 포스터의 수배자 (WANTED:번호, 0 = 없음)
     public void onWanted(int number) {
         poster.setWanted(number);

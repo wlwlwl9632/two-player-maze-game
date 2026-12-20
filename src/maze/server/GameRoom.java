@@ -214,6 +214,12 @@ public class GameRoom {
         mapMarks.clear();
         moveToStart(true);
         hp = Protocol.MAX_HP;
+        // 테스트용: java -Dmaze.hp=2 ... 으로 켜면 그 체력으로 시작 (평소에는 쓰지 않음)
+        try {
+            hp = Math.max(1, Math.min(Protocol.MAX_HP, Integer.parseInt(System.getProperty("maze.hp", "" + hp))));
+        } catch (NumberFormatException e) {
+            // 잘못된 값은 무시
+        }
         lastHitTime = 0;
         playing = true;
         // 탐색 기록을 모두 지우고 시작 방부터 (ROOM → EXPLORED → POS 순서)
@@ -228,6 +234,8 @@ public class GameRoom {
         portalsOn.clear();
         laserAim.clear();
         paintSolved.clear();
+        pathsDone.clear();
+        cameFrom = "";
         hiddenDropped.clear();
         enterSaid.clear();
         lasersSolved.clear();
@@ -244,6 +252,25 @@ public class GameRoom {
         gimmicks.clear();
         // 기믹이 바꾼 칸(열린 문 등)도 모든 방에서 원래대로 (World가 방을 캐시해서 그대로 남아 있음)
         world.restoreAllTiles();
+        // 테스트용: java -Dmaze.visited=1,1;2,1 ... 으로 켜면 관찰자 핸드폰 지도에 그 방들을 가 본 방으로 표시 (평소에는 쓰지 않음)
+        // 관찰자 게임 화면이 만들어진 뒤에 보내야 해서 조금 기다렸다가 보냄 (방 들어옴 안내는 나오지 않음)
+        final String testVisited = System.getProperty("maze.visited", "");
+        final UserService testObserver = getObserver();
+        if (!testVisited.isEmpty() && testObserver != null) {
+            new Thread(() -> {
+                try {
+                    Thread.sleep(4000);
+                } catch (InterruptedException e) {
+                    return;
+                }
+                for (String v : testVisited.split(";")) {
+                    if (v.trim().matches("\\d+,\\d+")) {
+                        testObserver.WriteOne(Protocol.MAP_MARK + v.trim().replace(",", ":") + ":" + Protocol.MARK_VISITED);
+                    }
+                }
+            }).start();
+        }
+        broadcast(Protocol.VIEW_DONE + (viewDone(roomX + "," + roomY) ? "1" : "0"));
         broadcast(Protocol.ROOM + roomX + ":" + roomY);
         sendItems();
         sendRoomObjects();
@@ -285,6 +312,7 @@ public class GameRoom {
         server.AppendText("러너가 시작 방 (" + roomX + "," + roomY + ")에서 다시 시작 (가 본 방 · 푼 기믹은 그대로)");
 
         // 방을 옮길 때와 같은 순서: ROOM → 불 → 방 물건 → 함정 → 바뀐 칸 → 밝힌 칸 → POS → HP → 기믹
+        broadcast(Protocol.VIEW_DONE + (viewDone(roomX + "," + roomY) ? "1" : "0"));
         broadcast(Protocol.ROOM + roomX + ":" + roomY);
         if (litRooms.contains(roomX + "," + roomY)) {
             broadcast(Protocol.LIT + "0");
@@ -483,6 +511,7 @@ public class GameRoom {
                 solvedRooms.add(here);
                 if (trap != null) {
                     trap.stop();
+                    broadcast(Protocol.SHIELDS + trap.shieldState());   // 방패 블록도 모두 내려간 채로
                 }
                 broadcast(Protocol.ARROWS);
                 server.AppendText("방 (" + here + ")의 함정이 멈춤");
@@ -624,6 +653,12 @@ public class GameRoom {
 
     // 러너를 다른 방 (rx, ry)의 (ax, ay) 칸으로 옮기고 두 화면에 알린다 (이웃 방 이동 · 포탈)
     private void moveRunnerTo(int nextRoomX, int nextRoomY, MazeMap next, int ax, int ay, String dir) {
+        // 길 찾기 방: 들어온 쪽이 아닌 다른 방으로 나가면 통과한 것
+        String prevRoom = roomX + "," + roomY;
+        if (map != null && map.getIntProp("safe_path", 0) == 1 && !(nextRoomX + "," + nextRoomY).equals(cameFrom)) {
+            pathsDone.add(prevRoom);
+        }
+        cameFrom = prevRoom;
         // 지금 방의 기믹에게 "러너가 나간다"를 알림 (타이머 멈추기 등). 방을 바꾸기 직전에
         leaveGimmick();
 
@@ -638,6 +673,7 @@ public class GameRoom {
         server.AppendText("러너가 방 (" + roomX + "," + roomY + ")로 이동: " + map.getName());
 
         // ROOM → 이 방에서 바뀐 칸(TILE) → (관찰자에게) 이미 밝혀 둔 칸 → 새로 밝혀진 칸 → POS
+        broadcast(Protocol.VIEW_DONE + (viewDone(roomX + "," + roomY) ? "1" : "0"));
         broadcast(Protocol.ROOM + roomX + ":" + roomY);
         // 불을 켜 둔 방이면 바로 밝게
         if (litRooms.contains(roomX + "," + roomY)) {
@@ -669,6 +705,14 @@ public class GameRoom {
     // enter_say를 이미 보여 준 방 · 숨은 물건을 이미 떨어뜨린 방 ("열,행")
     private final java.util.Set<String> enterSaid = new java.util.HashSet<>();
     private final java.util.Set<String> hiddenDropped = new java.util.HashSet<>();
+
+    // ---- 관찰자도 미로 화면을 보는 방 (기계 · 파이어볼 · 길 찾기 · 바닥 글씨): 풀었으면 다시 들어와도 책상 화면 ----
+    private final java.util.Set<String> pathsDone = new java.util.HashSet<>();   // 통과한 길 찾기 방
+    private String cameFrom = "";                                                // 지금 방에 들어오기 전 방
+
+    private boolean viewDone(String room) {
+        return gatesOpen.contains(room) || paintSolved.contains(room) || pathsDone.contains(room);
+    }
 
     // ---- 길 찾기 방 ((3,4), safe_path=1) ----
     private static final int HOLD_MS = 3000;
@@ -837,8 +881,9 @@ public class GameRoom {
     private static String itemName(String id) {
         switch (id) {
             case "key_silver":   return "은색 열쇠";
-            case "key_relic":    return "유물문 열쇠";
+            case "key_relic":    return "보랏빛 열쇠";
             case "key_relic2":   return "보랏빛 열쇠";
+            case "key_relic3":   return "보랏빛 열쇠";
             case "relic_mystic": return "신비한 유물";
             case "relic_mystic_full": return "완성된 신비한 유물";
             case "relic_1":      return "붉은 보석";
@@ -855,11 +900,12 @@ public class GameRoom {
             case "key_silver":   return "은색 열쇠를 주웠다. 어딘가의 철문에 맞을 것 같다.";
             case "key_relic":    return "보랏빛 열쇠를 주웠다. 신비한 기운이 느껴진다.";
             case "key_relic2":   return "보랏빛 열쇠를 주웠다. 신비한 기운이 느껴진다.";
+            case "key_relic3":   return "보랏빛 열쇠를 주웠다. 신비한 기운이 느껴진다.";
             case "relic_mystic": return "신비한 유물을 얻었다. 테두리에 보석이 들어갈 빈 자리가 세 개 있다.";
             case "relic_1":      return "신비한 보석을 얻었다.";
             case "relic_2":      return "신비한 보석을 얻었다.";
             case "relic_3":      return "신비한 보석을 얻었다.";
-            case "scroll":       return "낡은 두루마리를 주웠다. 저울과 문양이 그려져 있다. (소지품에서 다시 볼 수 있음)";
+            case "scroll":       return "낡은 두루마리를 주웠다. 관찰자에게 두루마리의 내용이 전해졌다.";
             default:             return itemName(id) + "을(를) 얻었다.";
         }
     }
@@ -988,20 +1034,36 @@ public class GameRoom {
     // room: 문이 있는 방 (지금 방이거나, 가장자리 너머 이웃 방). 지금 방일 때만 TILE을 보낸다
     // (이웃 방의 바뀐 칸은 그 방에 들어갈 때 resendTiles가 보낸다)
     private void tryOpenDoor(MazeMap room, String roomKey) {
-        String need = room.getProp("door_need", "");
-        List<String> missing = new ArrayList<>();
-        for (String id : need.split(",")) {
-            id = id.trim();
-            if (!id.isEmpty() && !hasItem(id)) {
-                missing.add(itemName(id));
-            }
-        }
         String doorName = doorName(room);
-        if (!missing.isEmpty()) {
+        if (!doorItemsOk(room)) {
             say(doorName, lockedText(room));
             return;
         }
+        // 열쇠(key_…)는 문을 열 때 쓰고 없어진다 (유물은 남음). 같은 열쇠로 다른 문을 또 열 수 없게
+        boolean used = false;
+        for (String group : room.getProp("door_need", "").split(",")) {
+            String held = heldOf(group);
+            if (held != null && held.startsWith("key_")) {
+                items.remove(held);
+                used = true;
+                server.AppendText("러너가 " + itemName(held) + "을 씀 (방 " + roomKey + ")");
+            }
+        }
+        if (used) {
+            sendItems();
+        }
         openDoors(room, roomKey);
+    }
+
+    // door_need의 한 칸 ("a" 또는 "a|b|c" = 셋 중 하나만 있어도 됨) 중 러너가 가진 것. 없으면 null
+    private String heldOf(String group) {
+        for (String id : group.split("\\|")) {
+            id = id.trim();
+            if (!id.isEmpty() && hasItem(id)) {
+                return id;
+            }
+        }
+        return null;
     }
 
     // 방의 아이템 문(Z)을 모두 열고, 가장자리 문이면 맞은편 이웃 방의 짝 문도 연다
@@ -1049,9 +1111,8 @@ public class GameRoom {
     // 칠하기 방 (방 파일 paint=1): 러너가 선 바닥 칸을 Ctrl로 주황색 ↔ 바닥
     // 이 방 아이템 문(door_need)을 열 물건을 다 가졌는지
     private boolean doorItemsOk(MazeMap room) {
-        for (String id : room.getProp("door_need", "").split(",")) {
-            id = id.trim();
-            if (!id.isEmpty() && !hasItem(id)) {
+        for (String group : room.getProp("door_need", "").split(",")) {
+            if (!group.trim().isEmpty() && heldOf(group) == null) {
                 return false;
             }
         }
@@ -1098,14 +1159,16 @@ public class GameRoom {
     private void paintMachine() {
         String here = roomX + "," + roomY;
         if (paintSolved.contains(here)) {
-            say("기계", "초록 불이 켜져 있다. 문은 이미 열려 있다.");
+            say("기계", "초록 불이 켜져 있다. 기계가 이미 열쇠를 내놓았다.");
             return;
         }
         if (paintMatches()) {
             paintSolved.add(here);   // 풀림: 더 칠해지지 않음
             server.AppendText("러너가 바닥 글씨를 완성함 (방 " + here + ")");
-            say("바닥 글씨", "바닥의 글씨가 환하게 빛난다! 어딘가에서 문이 열리는 소리가 들린다.");
-            openDoors(map, here);
+            // 기계 앞(러너가 선 칸)에 item= 열쇠가 떨어진다
+            map.setTile(runnerX, runnerY, MazeMap.PICKUP);
+            broadcast(Protocol.TILE + runnerX + ":" + runnerY + ":" + MazeMap.PICKUP);
+            say("바닥 글씨", "바닥의 글씨가 환하게 빛나자 기계가 덜컹거리며 " + itemName(map.getProp("item", "")) + "를 떨어뜨렸다! 발밑을 살펴보자.");
             return;
         }
         for (int y = 0; y < map.getHeight(); y++) {
@@ -1150,15 +1213,8 @@ public class GameRoom {
             return;
         }
         lastDoorHint = now;
-        List<String> missing = new ArrayList<>();
-        for (String id : room.getProp("door_need", "").split(",")) {
-            id = id.trim();
-            if (!id.isEmpty() && !hasItem(id)) {
-                missing.add(itemName(id));
-            }
-        }
         String name = doorName(room);
-        if (!missing.isEmpty()) {
+        if (!doorItemsOk(room)) {
             say(name, lockedText(room));
         }
         // 필요한 물건을 다 가졌으면 따로 말하지 않는다 (Ctrl 안내 대사는 뺐음)
@@ -1200,6 +1256,18 @@ public class GameRoom {
             text = "비석이 환하게 빛나자 세 보석이 신비한 유물의 빈 자리에 꼭 맞게 박혔다. 유물에서 강한 힘이 느껴진다!";
             server.AppendText("비석: 신비한 유물 완성");
             sendItems();
+        }
+        // 아직 안 주운 유물이 있는 방을 관찰자 핸드폰 지도에 금색 별로 표시
+        if (!items.contains("relic_mystic_full")) {
+            for (int ry = 0; ry < 20; ry++) {
+                for (int rx = 0; rx < 20; rx++) {
+                    MazeMap room = world.getRoom(rx, ry);
+                    String id = room == null ? "" : room.getProp("item", "");
+                    if (id.matches("relic_(mystic|1|2|3)") && !items.contains(id)) {
+                        markRoom(rx, ry, Protocol.MARK_RELIC);
+                    }
+                }
+            }
         }
         say("비석", text);
     }
@@ -1705,7 +1773,8 @@ public class GameRoom {
                 broadcast(Protocol.GUARD + trap.guardState());
             }
             if (solvedRooms.contains(roomX + "," + roomY)) {
-                trap.stop();    // 이미 푼 방: 파이어볼 없음
+                trap.stop();    // 이미 푼 방: 파이어볼 · 화살 없음, 방패 블록은 내려간 채로
+                broadcast(Protocol.SHIELDS + trap.shieldState());
                 broadcast(Protocol.ARROWS);
             }
             if (trap.hasToggles()) {

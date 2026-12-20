@@ -8,7 +8,7 @@
 item=relic_mystic
 portal_to=10,4
 portal_arrive=4,6
-door_need=key_relic
+door_need=key_relic|key_relic2|key_relic3
 door_style=relic
 ####ZZ####
 #........#

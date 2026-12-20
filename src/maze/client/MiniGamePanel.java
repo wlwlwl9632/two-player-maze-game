@@ -169,7 +169,7 @@ public class MiniGamePanel extends JPanel {
             buttonRow.add(choiceButton("예", Protocol.MG_YES));
             buttonRow.add(choiceButton("아니오", Protocol.MG_NO));
             add(buttonRow, BorderLayout.SOUTH);
-            hint.setText("Esc: 닫기");
+            hint.setText("Enter: 예  ·  Esc: 닫기");
             add(hint, BorderLayout.NORTH);
         } else if (kind.equals(Protocol.MG_BOMB)) {
             title = "폭탄 - 전구를 관찰자에게 설명하세요";
@@ -296,6 +296,13 @@ public class MiniGamePanel extends JPanel {
     // 멈춤은 "누를 때" (뗄 때까지 기다리면 그만큼 늦어짐)
     // 룰렛은 뗐다가 다시 눌러야 다음 칸 (꾹 누르면 KEY_PRESSED가 반복해서 와서 세 칸이 한꺼번에 멈추므로)
     public boolean handleKey(KeyEvent e) {
+        // 확인 창 ("○○을 담을까요?"): Enter = 예 (버튼 클릭과 같음)
+        if (Protocol.MG_CONFIRM.equals(kind) && e.getKeyCode() == KeyEvent.VK_ENTER) {
+            if (e.getID() == KeyEvent.KEY_PRESSED && buttonRow.getComponentCount() > 0) {
+                ((ChatPanel.AccentButton) buttonRow.getComponent(0)).doClick();
+            }
+            return true;    // 채팅칸으로 Enter가 가지 않게
+        }
         boolean stopwatch = Protocol.MG_STOPWATCH.equals(kind);
         boolean roulette = Protocol.MG_ROULETTE.equals(kind);
         if (!stopwatch && !roulette) {

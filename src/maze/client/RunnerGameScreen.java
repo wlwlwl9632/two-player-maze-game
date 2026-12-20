@@ -64,6 +64,7 @@ public class RunnerGameScreen extends JPanel {
     private final TimerBadge timerBadge = new TimerBadge();   // 기믹 제한 시간 (TIMER, 지형주)
     private final MiniGamePanel miniGame;                      // 기믹 미니게임 창 (MINIGAME, 지형주)
     private final JPanel clueList;
+    private javax.swing.JScrollPane clueScroll;
     private final JTextArea clueEmpty;
 
     // 누르고 있는 방향키 (마지막에 누른 키가 우선)
@@ -102,7 +103,7 @@ public class RunnerGameScreen extends JPanel {
             String[] lines = paint
                     ? new String[] { "흰 점선 칸이 러너가 바닥에 칠해야 할 글씨입니다. 러너 화면에는 보이지 않습니다.",
                             "러너는 바닥에 서서 Ctrl을 누르면 그 칸을 주황색으로 칠하고, 다시 누르면 지웁니다.",
-                            "채팅으로 어디를 칠할지 알려 주세요. 다 칠하고 기계를 보고 Ctrl을 누르면, 맞으면 문이 열리고 틀리면 칠한 칸이 모두 지워집니다." }
+                            "채팅으로 어디를 칠할지 알려 주세요. 다 칠하고 기계앞에서 ctrl을 누르세요." }
                     : safePath
                     ? new String[] { "빛나는 칸이 안전한 길입니다. 러너 화면에는 보이지 않습니다.",
                             "채팅으로 길을 알려 주세요. 길을 벗어나면 러너가 다치고 입구로 돌아갑니다.",
@@ -160,7 +161,17 @@ public class RunnerGameScreen extends JPanel {
         clueList = verticalList();
         clueEmpty = Theme.makeText("아직 발견한 단서가 없습니다.", Theme.TEXT_DIM, 12);
         clueList.add(clueEmpty);
-        clueCard.add(clueList, BorderLayout.NORTH);
+        // 단서가 많아지면 단서 목록만 스크롤 (아래 소지품 줄은 늘 같은 자리에 보임)
+        JPanel clueHolder = Theme.clear(new JPanel(new BorderLayout()));
+        clueHolder.add(clueList, BorderLayout.NORTH);
+        clueScroll = new javax.swing.JScrollPane(clueHolder);
+        Theme.styleScrollPane(clueScroll, Theme.PANEL);
+        clueScroll.setOpaque(false);
+        clueScroll.getViewport().setOpaque(false);
+        clueScroll.setBorder(BorderFactory.createEmptyBorder());
+        clueScroll.setHorizontalScrollBarPolicy(javax.swing.ScrollPaneConstants.HORIZONTAL_SCROLLBAR_NEVER);
+        clueScroll.getVerticalScrollBar().setUnitIncrement(16);
+        clueCard.add(clueScroll, BorderLayout.CENTER);
         // 소지품: 단서 칸 아래쪽에 그림으로. 두루마리는 눌러서 다시 볼 수 있다
         clueCard.add(itemBar, BorderLayout.SOUTH);
         clueCard.setBounds(sideX, bottomY, SIDE_W, BOTTOM_H);
@@ -546,10 +557,7 @@ public class RunnerGameScreen extends JPanel {
         mapView.setItems(new java.util.LinkedHashSet<>(items));
         itemBar.repaint();
         if (items.contains("scroll") && !hadScroll) {
-            addClueOnce("낡은 두루마리", "단서 방 · 소지품에서 다시 보기");
-            if (live && !observerView) {
-                SwingUtilities.invokeLater(this::showScroll);
-            }
+            addClueOnce("낡은 두루마리", "관찰자 책상에 펼쳐짐");
         }
     }
 
@@ -569,31 +577,58 @@ public class RunnerGameScreen extends JPanel {
         mapView.setPortalOn(on);
     }
 
-    // 두루마리 (저울 문제) 창
-    private void showScroll() {
-        java.awt.image.BufferedImage img = Theme.loadImage("/images/clue/scroll_scale_puzzle.png");
-        if (img == null) {
-            return;
-        }
-        int h = 540;
-        int w = img.getWidth() * h / img.getHeight();
-        JLabel pic = new JLabel(new javax.swing.ImageIcon(img.getScaledInstance(w, h, java.awt.Image.SCALE_SMOOTH)));
-        JOptionPane.showMessageDialog(this, pic, "낡은 두루마리", JOptionPane.PLAIN_MESSAGE);
-    }
-
     private static String itemLabel(String id) {
         switch (id) {
             case "key_silver":   return "은색 열쇠";
-            case "key_relic":    return "유물문 열쇠";
+            case "key_relic":    return "보랏빛 열쇠";
             case "key_relic2":   return "보랏빛 열쇠";
+            case "key_relic3":   return "보랏빛 열쇠";
             case "relic_mystic": return "신비한 유물";
             case "relic_mystic_full": return "완성된 신비한 유물";
             case "relic_1":      return "붉은 보석";
             case "relic_2":      return "푸른 보석";
             case "relic_3":      return "초록 보석";
-            case "scroll":       return "낡은 두루마리 (눌러서 보기)";
+            case "scroll":       return "낡은 두루마리 (관찰자가 볼 수 있음)";
             default:             return id;
         }
+    }
+
+    // 관찰자용 두루마리 창 (이미 떠 있으면 앞으로)
+    private javax.swing.JDialog scrollWindow;
+
+    private void showScrollWindow() {
+        if (scrollWindow != null && scrollWindow.isDisplayable()) {
+            scrollWindow.toFront();
+            return;
+        }
+        final java.awt.image.BufferedImage img = Theme.loadImage("/images/clue/scroll_scale_puzzle.png");
+        if (img == null) {
+            return;
+        }
+        scrollWindow = new javax.swing.JDialog(javax.swing.SwingUtilities.getWindowAncestor(this), "낡은 두루마리");
+        javax.swing.JComponent pic = new javax.swing.JComponent() {
+            private static final long serialVersionUID = 1L;
+
+            @Override
+            protected void paintComponent(Graphics g) {
+                Graphics2D g2 = (Graphics2D) g;
+                g2.setColor(Theme.PANEL);
+                g2.fillRect(0, 0, getWidth(), getHeight());
+                g2.setRenderingHint(RenderingHints.KEY_INTERPOLATION, RenderingHints.VALUE_INTERPOLATION_BILINEAR);
+                double s = Math.min((getWidth() - 8) / (double) img.getWidth(), (getHeight() - 8) / (double) img.getHeight());
+                int w = (int) (img.getWidth() * s);
+                int h = (int) (img.getHeight() * s);
+                g2.drawImage(img, (getWidth() - w) / 2, (getHeight() - h) / 2, w, h, null);
+            }
+        };
+        double s = Math.min(1.0, Math.min(560.0 / img.getWidth(), 520.0 / img.getHeight()));
+        pic.setPreferredSize(new Dimension((int) (img.getWidth() * s) + 8, (int) (img.getHeight() * s) + 8));
+        scrollWindow.setContentPane(pic);
+        scrollWindow.setDefaultCloseOperation(javax.swing.WindowConstants.DISPOSE_ON_CLOSE);
+        scrollWindow.setFocusableWindowState(false);   // 채팅 입력이 끊기지 않게
+        scrollWindow.pack();
+        scrollWindow.setLocationRelativeTo(this);
+        scrollWindow.setVisible(true);
     }
 
     // 소지품 줄: 가진 물건 그림을 왼쪽부터. 마우스를 올리면 이름, 두루마리를 누르면 창
@@ -605,22 +640,37 @@ public class RunnerGameScreen extends JPanel {
             setOpaque(false);
             setPreferredSize(new Dimension(10, ICON_H + 22));
             setToolTipText("");
-            addMouseListener(new java.awt.event.MouseAdapter() {
+            // 관찰자가 미로 화면을 보는 방에서는 책상이 안 보이므로, 두루마리 아이콘을 누르면 창으로 띄운다
+            java.awt.event.MouseAdapter m = new java.awt.event.MouseAdapter() {
                 @Override
                 public void mouseClicked(java.awt.event.MouseEvent e) {
-                    String id = itemAt(e.getX(), e.getY());
-                    if ("scroll".equals(id) && !observerView) {
-                        showScroll();
+                    if (observerView && "scroll".equals(itemAt(e.getX(), e.getY()))) {
+                        showScrollWindow();
                     }
                 }
-            });
+
+                @Override
+                public void mouseMoved(java.awt.event.MouseEvent e) {
+                    boolean hand = observerView && "scroll".equals(itemAt(e.getX(), e.getY()));
+                    setCursor(java.awt.Cursor.getPredefinedCursor(hand ? java.awt.Cursor.HAND_CURSOR : java.awt.Cursor.DEFAULT_CURSOR));
+                }
+            };
+            addMouseListener(m);
+            addMouseMotionListener(m);
+        }
+
+        // 소지품이 많으면 한 줄에 다 들어가게 그림을 줄인다 (칸 밖으로 밀려 안 보이는 일이 없게)
+        private int iconW() {
+            int n = Math.max(1, items.size());
+            return Math.max(18, Math.min(ICON_W, (getWidth() + 2) / n - 2));
         }
 
         private String itemAt(int mx, int my) {
             int i = 0;
+            int iw = iconW();
             for (String id : items) {
-                int x = i * (ICON_W + 2);
-                if (mx >= x && mx < x + ICON_W && my >= 18) {
+                int x = i * (iw + 2);
+                if (mx >= x && mx < x + iw && my >= 18) {
                     return id;
                 }
                 i++;
@@ -631,6 +681,9 @@ public class RunnerGameScreen extends JPanel {
         @Override
         public String getToolTipText(java.awt.event.MouseEvent e) {
             String id = itemAt(e.getX(), e.getY());
+            if (observerView && "scroll".equals(id)) {
+                return "낡은 두루마리 (클릭해서 보기)";
+            }
             return id == null ? null : itemLabel(id);
         }
 
@@ -643,14 +696,16 @@ public class RunnerGameScreen extends JPanel {
             g2.setFont(Theme.font(Font.BOLD, 11));
             g2.drawString(items.isEmpty() ? "소지품: 없음" : "소지품", 0, 12);
             int i = 0;
+            int iw = iconW();
+            int ih = ICON_H * iw / ICON_W;
             for (String id : items) {
                 java.awt.image.BufferedImage img = Theme.loadImage("/images/tiles/"
                         + (id.equals("scroll") ? "scroll_item" : id) + ".png");
-                int x = i * (ICON_W + 2);
+                int x = i * (iw + 2);
                 g2.setColor(new Color(255, 255, 255, 18));
-                g2.fillRoundRect(x, 18, ICON_W, ICON_H, 8, 8);
+                g2.fillRoundRect(x, 18, iw, ih, 8, 8);
                 if (img != null) {
-                    g2.drawImage(img, x, 18, ICON_W, ICON_H, null);
+                    g2.drawImage(img, x, 18, iw, ih, null);
                 }
                 i++;
             }
@@ -761,6 +816,9 @@ public class RunnerGameScreen extends JPanel {
         stopHold();
         moveTimer.stop();
         mapView.stop();
+        if (scrollWindow != null) {
+            scrollWindow.dispose();     // 방을 나가면 두루마리 창도 닫는다 (책상에서 다시 볼 수 있음)
+        }
     }
 
     // ---------------- 단서 · 상호작용 (퍼즐 단계에서 사용) ----------------
@@ -777,6 +835,11 @@ public class RunnerGameScreen extends JPanel {
         clueList.add(Box.createVerticalStrut(6));
         clueList.revalidate();
         clueList.repaint();
+        // 새 단서가 보이게 맨 아래로
+        SwingUtilities.invokeLater(() -> {
+            javax.swing.JScrollBar bar = clueScroll.getVerticalScrollBar();
+            bar.setValue(bar.getMaximum());
+        });
     }
 
     // 상호작용 결과 표시: 미로 위 대화 상자에 이름과 글을 띄운다 (잠시 뒤 사라짐)
